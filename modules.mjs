@@ -14,7 +14,8 @@
  * always comes from Hush, so every patch stays in key. The last three are control ideas: they
  * can turn a sound module's knob as the music moves.
  *
- * Nothing here touches audio or the page. compile() turns a rack into a patch: plain create()
+ * Nothing here touches audio or the page. compile() turns a map (called a rack in the code,
+ * from Studio's first design) into a patch: plain create()
  * options for Hush Engine, plus the links that patch.mjs plays in a game.
  */
 
@@ -149,9 +150,17 @@ export function fits(from, to) {
   return !!(a?.out && b?.in && a.mod !== b.mod && b.in.accepts.includes(a.out.idea));
 }
 
-/** A new rack: one place with every knob at its default, and no cables. */
+/** Where each node sits on the map when nothing says otherwise (top-left corner, map units). */
+export const LAYOUT = {
+  game: { x: 40, y: 40 }, key: { x: 40, y: 240 }, weather: { x: 40, y: 480 },
+  harmony: { x: 340, y: 140 }, phrase: { x: 340, y: 400 },
+  guitar: { x: 660, y: 40 }, voices: { x: 660, y: 340 },
+};
+export const defaultNodes = () => JSON.parse(JSON.stringify(LAYOUT));
+
+/** A new map: one place with every knob at its default, every node, and no lines. */
 export function blank(name = 'Untitled') {
-  return { name, seed: 1, place: 'one', places: { one: { name: 'One', v: placeDefaults() } }, rack: rackDefaults(), cables: [] };
+  return { name, seed: 1, place: 'one', places: { one: { name: 'One', v: placeDefaults() } }, rack: rackDefaults(), nodes: defaultNodes(), cables: [] };
 }
 export function placeDefaults() {
   const v = {};
@@ -234,7 +243,8 @@ export const STUDIO_VERSION = '0.1.0';
  */
 export function compile(rack) {
   const ids = {}, places = {};
-  for (const [id, p] of Object.entries(rack.places)) places[ids[id] = slug(id)] = placeOf(p);
+  const guitar = !rack.nodes || !!rack.nodes.guitar;
+  for (const [id, p] of Object.entries(rack.places)) places[ids[id] = slug(id)] = placeOf(p, guitar);
   const options = {
     seed: rack.seed, composer: 'deep',
     place: ids[rack.place] || Object.values(ids)[0],
@@ -245,7 +255,7 @@ export function compile(rack) {
     format: PATCH_FORMAT, version: 1, name: rack.name, studio: STUDIO_VERSION, engine: '>=1.3',
     options,
     intensity: rack.rack['game.intensity'] ?? 0.3,
-    plugins: { guitar: { from: 'hush-drone', url: 'https://github.com/charlfourie/hush-drone' } },
+    plugins: guitar ? { guitar: { from: 'hush-drone', url: 'https://github.com/charlfourie/hush-drone' } } : {},
     links: linksOf(rack, rack.cables),
     rack: JSON.parse(JSON.stringify(rack)),
   };
@@ -254,7 +264,7 @@ export function compile(rack) {
 /** Open a patch (or an older rack) for editing, filling in anything missing. */
 export function open(patch) {
   if (!patch || typeof patch !== 'object') throw new TypeError('Not a Hush Studio patch.');
-  const r = patch.rack ?? patch;
+  const r = patch.format === PATCH_FORMAT || !patch.places ? patch.rack ?? patch : patch; // a patch, or the editor's own state
   if (!r.places || typeof r.places !== 'object' || !Object.keys(r.places).length) throw new TypeError('This patch has no places.');
   const rack = blank(String(r.name ?? patch.name ?? 'Untitled'));
   rack.seed = Number.isFinite(+r.seed) ? +r.seed >>> 0 : 1;
@@ -266,8 +276,13 @@ export function open(patch) {
   }
   rack.place = rack.places[slug(r.place ?? '')] ? slug(r.place) : Object.keys(rack.places)[0];
   for (const [k, x] of Object.entries(r.rack ?? {})) if (k in rack.rack && valid(k, x)) rack.rack[k] = x;
-  const seen = new Set();
-  rack.cables = (Array.isArray(r.cables) ? r.cables : []).filter((c) => c && fits(c.from, c.to) && !seen.has(c.to) && seen.add(c.to)).map((c) => ({ from: c.from, to: c.to }));
+  // node positions; a patch from before the map has none, so every node goes where it usually sits
+  if (r.nodes && typeof r.nodes === 'object') {
+    rack.nodes = {};
+    for (const [id, n] of Object.entries(r.nodes)) if (MODULE[id] && Number.isFinite(n?.x) && Number.isFinite(n?.y)) rack.nodes[id] = { x: Math.round(n.x), y: Math.round(n.y) };
+  }
+  const seen = new Set(), on = (ref) => !!rack.nodes[ref.split('.')[0]];
+  rack.cables = (Array.isArray(r.cables) ? r.cables : []).filter((c) => c && fits(c.from, c.to) && on(c.from) && on(c.to) && !seen.has(c.to) && seen.add(c.to)).map((c) => ({ from: c.from, to: c.to }));
   return rack;
 }
 function valid(ref, x) {
@@ -285,6 +300,7 @@ export function example() {
     deck: { name: 'Deck', v: { ...placeDefaults(), 'key.root': 2, 'key.mode': 'dorian', 'key.tempo': 52, 'phrase.density': 0.32, 'phrase.cycle': 7, 'weather.bright': 0.55, 'weather.noise': 0.6, 'voices.style': 'glass', 'voices.room': 'hall', 'guitar.drive': 0.45, 'guitar.howl': 0.1, 'guitar.dark': 0.7, 'guitar.echo': 0.7 } },
   };
   rack.place = 'hold';
+  rack.nodes = defaultNodes();
   rack.cables = [
     { from: 'key.key', to: 'harmony.key' },
     { from: 'key.key', to: 'voices.key' },

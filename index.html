@@ -4,172 +4,184 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hush Studio</title>
-<meta name="claude:search" content="Hush Studio is a visual modular rack for designing generative ambient music by ear. Patch cables between units that each look like gear from a different maker, carry musical ideas such as key, chord, phrase, weather and tension, so every patch stays in key, and the Drone guitar plug-in plays the chords. Patches have places and export as JSON that loads into a game with Hush Engine. Like a Eurorack synth or a patch bay, but for composition.">
+<meta name="claude:search" content="Hush Studio is a node map for designing generative ambient music by ear. Musical ideas such as key, chord, phrase, weather and tension run as coloured transit lines between nodes you can drag, connect and inspect, so every patch stays in key. It plays live with Hush Engine and the Drone guitar plug-in, has places for a game's areas, and exports JSON that loads into a game. A dark node editor, like a metro map for composition.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400..600&family=Space+Mono:wght@400;700&family=Syne:wght@500;700&family=Inter+Tight:wght@300;400;500&family=Sora:wght@300;400&family=Geist:wght@400;600&family=Big+Shoulders+Display:wght@800&family=Silkscreen&family=Barlow+Condensed:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f2f2f0,#121314);--ink:light-dark(#18191b,#e9e9e6);--soft:light-dark(#6b6d71,#8f9196);--line:light-dark(#dcdcd8,#2a2b2e);
---panel:light-dark(#fbfbfa,#1a1b1d);--well:light-dark(#ececea,#232427);--acc:#2741d6;--acc2:light-dark(#2741d6,#7d8fff);--ctl:#e5482d;--f:Archivo,"Helvetica Neue",Arial,sans-serif}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Skein's tokens: dark-first, Inter and JetBrains Mono, 13px */
+:root{color-scheme:dark;--bg:#0a0b0f;--panel:#0f1117;--raised:#181b24;--line:#242834;--fg:#e4e7ef;--muted:#9097aa;--faint:#5a6174;--accent:#818cf8;--ok:#34d399;--warn:#fbbf24;--danger:#f87171;--loop:#c084fc;
+--K:#818cf8;--C:#e4e7ef;--P:#c084fc;--W:#38bdf8;--T:#f87171;--I:#fbbf24;--V:#c9b8ff;--D:#fb7185;
+--f:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--m:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--f);overflow-x:clip}
-button,input,textarea{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
-a{color:inherit}
-.band{padding-left:max(16px,3vw);padding-right:max(16px,3vw);max-width:1400px;margin:0 auto}
+html,body{margin:0;height:100%}
+@supports (height:100dvh){html,body{height:100dvh}}
+body{background:var(--bg);color:var(--fg);font:13px/1.4 var(--f);-webkit-font-smoothing:antialiased;overflow:hidden;user-select:none;-webkit-user-select:none}
+button,input,select,textarea{font:inherit;color:inherit}
+input,textarea{user-select:text;-webkit-user-select:text}
+::selection{background:#818cf859}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a{color:var(--accent)}
+.ico{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
-header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding-top:20px;padding-bottom:12px}
-.mark{display:flex;align-items:baseline;gap:12px;margin-right:auto}
-.mark h1{margin:0;font-weight:600;font-size:22px;line-height:1.1;letter-spacing:-.01em}
-.mark span{color:var(--soft);font-size:14px}
-.tools{display:flex;flex-wrap:wrap;gap:2px;align-items:center}
-.btn{user-select:none;min-height:40px;padding:6px 12px;border-radius:6px;border:0;background:none;font-weight:500;cursor:pointer;color:var(--ink)}
-.btn:hover{background:var(--well)}
+.app{display:grid;height:100%;grid-template-columns:minmax(0,1fr) 330px;grid-template-rows:44px 36px minmax(0,1fr) 28px;grid-template-areas:"bar bar" "tabs insp" "map insp" "status status"}
+@media (max-width:860px){body{overflow:auto}.app{height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 36px 62vh auto 28px;grid-template-areas:"bar" "tabs" "map" "insp" "status"}}
+
+/* top bar */
+.bar{grid-area:bar;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line)}
+.title{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;padding-right:6px}
+.title svg{color:var(--accent);width:18px;height:18px}
+.sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+#name{background:transparent;border:0;border-radius:6px;padding:5px 6px;font-weight:600;font-size:14px;width:10em}
+#name:hover,#name:focus{background:var(--raised)}
+.chip{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);background:var(--raised);border-radius:6px;padding:0 4px 0 8px;height:28px}
+.chip input{width:5.5em;background:transparent;border:0;font:500 12px var(--m);color:var(--fg);padding:4px 0}
+.sp{flex:1}
+.btn{display:flex;align-items:center;gap:6px;min-height:32px;padding:5px 9px;border-radius:6px;border:0;background:none;color:var(--muted);cursor:pointer}
+.btn:hover{background:var(--raised);color:var(--fg)}
 .btn:disabled{opacity:.35;cursor:default;background:none}
-.btn.main{background:var(--ink);color:var(--bg);min-width:84px;margin-left:10px}
-.btn.main[aria-pressed=true]{background:var(--acc);color:#fff}
-#name{min-height:40px;width:9em;padding:6px 8px;border:0;border-bottom:1px solid var(--line);background:transparent;font-weight:600;margin-right:8px}
-.seed{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--soft);margin-right:2px}
-.seed input{width:5.5em;min-height:40px;padding:6px 4px;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums}
+.btn.play{background:var(--raised);color:var(--fg);font-weight:600;min-width:96px;justify-content:center}
+.btn.play[aria-pressed=true]{color:var(--ok);background:#34d3991f}
+.btn.sm{min-height:26px;padding:3px 7px}
 
-#places{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding-bottom:14px;font-size:14px}
-#places .lab{color:var(--soft);margin-right:8px}
-#places button.pl{min-height:36px;padding:4px 14px;border-radius:18px;border:1px solid var(--line);background:none;font-weight:500;cursor:pointer}
-#places button.pl[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
-#places .pl input{width:7em;border:0;background:transparent;font-weight:500;padding:0;color:inherit}
-#places .small{min-height:36px;border:0;background:none;color:var(--soft);cursor:pointer;padding:0 8px}
-#places .small:hover{color:var(--ink)}
-#travel{color:var(--soft);margin-left:8px}
+/* place tabs */
+.tabs{grid-area:tabs;display:flex;align-items:flex-end;gap:2px;padding:0 10px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tab{display:flex;align-items:center;gap:7px;padding:6px 12px;min-height:30px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;color:var(--muted);margin-bottom:-1px;background:none;cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--fg)}
+.tab[aria-selected=true]{background:var(--panel);border-color:var(--line);color:var(--fg)}
+.tab .dot{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.tab[aria-selected=true] .dot{background:var(--accent)}
+.playing .tab[aria-selected=true] .dot{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.tab input{width:8em;background:var(--raised);border:0;border-radius:4px;padding:1px 4px}
+.tab .x{opacity:.5;padding:0 2px}.tab .x:hover{opacity:1;color:var(--danger)}
+.tab.add{color:var(--faint);padding:6px 10px}
 
-#rack{position:relative;user-select:none;-webkit-user-select:none;display:flex;flex-direction:column;gap:4px}
-.row{display:flex;flex-wrap:wrap;gap:4px}
-.mod{flex:var(--hp) 1 calc(var(--hp) * 26px);min-width:min(100%,210px);padding:18px 16px 14px;display:flex;flex-direction:column;gap:14px;background:var(--panel);color:var(--ink);border-radius:3px;position:relative;
---kface:var(--panel);--kring:var(--ink);--kline:var(--ink);--ks:40px;--hf:var(--f)}
-.mod::before,.mod::after{content:"";position:absolute;top:6px;width:5px;height:5px;border-radius:50%;background:var(--line)}
-.mod::before{left:6px}.mod::after{right:6px}
-.mod h2{margin:0;font:600 16px/1.2 var(--hf);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.mod h2 small{font-weight:400;color:var(--soft);font-size:13px}
-.screen{font-size:13px;line-height:1.35;color:var(--soft);min-height:38px}
-.screen b{display:block;font-size:17px;color:var(--ink);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.meter{height:2px;background:var(--line);margin-top:6px}.meter i{display:block;height:100%;width:0;background:var(--ink);transition:width .4s}
-.meter.red i{background:var(--ctl)}
-.dots{display:flex;gap:2px;align-items:flex-end;height:18px;margin-top:4px}.dots i{flex:1;background:var(--acc2);opacity:.7}
+/* the map */
+.map{grid-area:map;position:relative;overflow:hidden;background-color:var(--panel);touch-action:none;cursor:default}
+.map.panning{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+#lines path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+#lines .casing{stroke:var(--panel);stroke-width:11}
+#lines .hit{stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
+#lines .dead{opacity:.3}
+#lines .chosen{filter:drop-shadow(0 0 4px #818cf8)}
+#lines .ghost{stroke-width:2;stroke-dasharray:5 5;animation:dash 1s linear infinite}
+#lines .pulse{fill:var(--panel);stroke-width:2}
+@keyframes dash{to{stroke-dashoffset:-10}}
+@media (prefers-reduced-motion:reduce){#lines .pulse{display:none}#lines .ghost{animation:none}}
+.marquee{position:absolute;border:1px solid var(--accent);background:#818cf814;border-radius:3px;pointer-events:none}
 
-.knobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:10px 4px}
-.kn{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
-.kn label{font-size:12px;color:var(--soft);line-height:1.1}
-.knob{width:var(--ks);height:var(--ks);border-radius:50%;position:relative;cursor:ns-resize;touch-action:none;border:1.5px solid var(--kring);background:var(--kface);box-shadow:var(--kskirt,none)}
-.knob::after{content:"";position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:calc(var(--ks) * .32);border-radius:1px;background:var(--kline);transform-origin:50% calc(var(--ks) / 2 - 4.5px);transform:rotate(var(--a,0deg))}
-.knob.step{cursor:pointer}
-.kn output{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.kn.rack label::after{content:" •"}
+/* nodes, drawn as Skein draws them */
+.node{position:absolute;width:228px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px -14px #000c;cursor:grab;transition:border-color .12s,box-shadow .12s}
+.node:hover{border-color:#5a6174b3}
+.node.sel{border-color:var(--accent);box-shadow:0 0 0 3px #818cf840,0 8px 24px -14px #000c}
+.node.dragging{cursor:grabbing;box-shadow:0 0 0 3px #818cf840,0 16px 30px -12px #000}
+.nh{display:flex;align-items:center;gap:7px;padding:6px 10px;border-bottom:1px solid color-mix(in srgb,var(--c) 20%,transparent);border-radius:12px 12px 0 0;color:var(--c);background:linear-gradient(90deg,color-mix(in srgb,var(--c) 12%,transparent),transparent)}
+.nh b{flex:1;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:10px;font-weight:600;border-radius:4px;padding:1px 5px;background:var(--raised);color:var(--muted);white-space:nowrap}
+.tag.live{background:#34d39926;color:var(--ok)}
+.tag.warn{background:#fbbf2420;color:var(--warn)}
+.nb{padding:8px 10px 6px;min-height:44px}
+.nb .v{font-size:15px;font-weight:500;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nb .s{color:var(--muted);font-size:12px;margin-top:1px}
+.mono{font-family:var(--m)}
+.bar2{height:3px;border-radius:2px;background:var(--raised);margin-top:7px}.bar2 i{display:block;height:100%;width:0;border-radius:2px;transition:width .4s}
+.roll{display:flex;align-items:flex-end;gap:2px;height:20px;margin-top:6px}.roll i{flex:1;background:var(--P);border-radius:1px;opacity:.8}.roll i.r{opacity:.15}
+.lay{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px}.lay span{font:10.5px var(--m);padding:1px 5px;border-radius:4px;background:#c9b8ff1c;color:var(--V)}
+.lay span.off{background:none;color:var(--faint);box-shadow:inset 0 0 0 1px var(--line)}
+.cues{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.cues button{font-size:11.5px;padding:5px 0;border-radius:6px;border:0;background:var(--raised);color:var(--muted);cursor:pointer}
+.cues button:hover{color:var(--fg)}.cues button:active{background:#fbbf2430;color:var(--I)}
+.ports{display:flex;justify-content:space-between;gap:8px;padding:6px 0 8px;border-top:1px solid var(--line)}
+.ports>div{display:flex;flex-direction:column;gap:3px}
+.port{position:relative;display:flex;align-items:center;gap:5px;font:500 10.5px var(--m);color:var(--muted);padding:2px 10px;cursor:crosshair;border-radius:4px;touch-action:none;background:none;border:0;min-height:20px}
+.port:hover{color:var(--fg)}
+.port .h{position:absolute;top:50%;width:11px;height:11px;margin-top:-5.5px;border-radius:50%;background:var(--panel);border:2px solid var(--pc)}
+.port.in .h{left:-6.5px}.port.out .h{right:-6.5px}.port.out{justify-content:flex-end}
+.port.on .h{background:var(--pc)}
+.port .sw{width:7px;height:7px;border-radius:50%;background:var(--pc)}
+.port.ok{color:var(--fg)}.port.ok .h{box-shadow:0 0 0 4px color-mix(in srgb,var(--pc) 35%,transparent)}
+.connecting .node:not(.target) .port:not(.ok):not(.anchor){opacity:.35}
+.node.target{border-color:var(--I)}
 
-.jacks{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
-.jg{display:flex;flex-wrap:wrap;gap:2px}
-.jg.outs{margin-left:auto}
-.jack{width:46px;display:flex;flex-direction:column-reverse;align-items:center;gap:4px;background:none;border:0;padding:2px 0;cursor:crosshair;color:var(--soft);touch-action:none;font-size:12px;line-height:1.1}
-.jg.outs .jack{color:var(--acc2);font-weight:600}
-.jack .hole{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--ink);background:var(--panel);position:relative}
-.jack .hole::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--ink)}
-.jg.outs .jack .hole{border-color:var(--acc2)}.jg.outs .jack .hole::after{background:var(--acc2)}
-.jack .led{position:absolute;right:-7px;top:-5px;width:5px;height:5px;border-radius:50%;background:transparent;z-index:1}
-.jack .led.on{background:var(--acc2)}
-.jack.ok .hole{box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 30%,transparent)}
-.dragging .jack:not(.ok):not(.anchor){opacity:.3}
-.cues{display:flex;flex-wrap:wrap;gap:4px}
-.cues button{min-height:36px;padding:4px 10px;border-radius:18px;border:1px solid var(--line);background:none;cursor:pointer;font-size:13px}
-.cues button:hover{border-color:var(--ink)}
-.cues button:active{background:var(--well)}
+/* canvas chrome */
+.pills{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:flex;gap:6px;z-index:2;pointer-events:none}
+.pill{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--muted);font-size:12px;white-space:nowrap}
+.pill.ok{border-color:#34d39955;color:var(--ok);background:#34d39914}
+.pill.warn{border-color:#fbbf2455;color:var(--warn);background:#fbbf2412}
+.addwrap{position:absolute;left:10px;top:10px;z-index:3}
+.addbtn{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer;min-height:32px}
+.addbtn:hover{border-color:var(--faint)}
+.menu{position:absolute;left:0;top:38px;width:250px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 0 0 1px #24283466,0 12px 32px -12px #000b}
+.menu button{display:flex;gap:9px;align-items:flex-start;width:100%;text-align:left;padding:7px 8px;border:0;border-radius:7px;background:none;cursor:pointer;color:var(--fg)}
+.menu button:hover{background:var(--raised)}
+.menu .mi{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c);flex:none}
+.menu small{display:block;color:var(--muted);font-size:11.5px;line-height:1.3}
+.menu p{margin:6px 8px;color:var(--muted)}
+.zoom{position:absolute;left:10px;bottom:10px;display:flex;flex-direction:column;border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px var(--line);background:var(--bg);z-index:2}
+.zoom button{width:30px;height:28px;display:grid;place-items:center;color:var(--muted);border:0;border-bottom:1px solid var(--line);background:none;cursor:pointer;font-size:15px}
+.zoom button:last-child{border:0}.zoom button:hover{color:var(--fg);background:var(--raised)}
+.legend{position:absolute;right:10px;bottom:10px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:6px 10px;border-radius:8px;background:var(--bg);box-shadow:0 0 0 1px var(--line);font-size:11.5px;color:var(--muted);z-index:2;max-width:calc(100% - 70px)}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
 
-/* each unit is its own piece of gear */
-.mod{font-family:var(--bf,var(--f))}
-.mod h2 .badge{font:400 12px/1.2 var(--bf,var(--f));color:var(--soft);letter-spacing:0}
-.knob::before{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none}
+/* inspector */
+.insp{grid-area:insp;border-left:1px solid var(--line);background:var(--bg);overflow-y:auto;user-select:text;-webkit-user-select:text}
+@media (max-width:860px){.insp{border-left:0;border-top:1px solid var(--line)}.pills{top:52px;left:10px;transform:none;flex-wrap:wrap}}
+.ih{padding:12px 14px 10px;display:flex;justify-content:space-between;color:var(--faint);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.ih span{text-transform:none;letter-spacing:0;font-weight:400}
+.who{display:flex;gap:10px;padding:0 14px 14px;align-items:flex-start}
+.who .av{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c);flex:none}
+.who b{display:block;font-size:14px;font-weight:600}.who small{color:var(--muted);font-size:12px;line-height:1.35;display:block}
+.sec{padding:10px 14px 12px;border-top:1px solid var(--line)}
+.sec h6{margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--faint);text-transform:uppercase;display:flex;justify-content:space-between;gap:8px}
+.sec h6 span{text-transform:none;letter-spacing:0;font-weight:400;color:var(--muted)}
+.sec p{margin:0 0 8px;color:var(--muted);line-height:1.5}
+.sec p b{color:var(--fg);font-weight:500}
+.row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;margin-bottom:5px;background:var(--panel);min-height:34px}
+.row em{font-style:normal;margin-left:auto;color:var(--muted);font-size:12px}
+.row.free{border-style:dashed;color:var(--faint);background:none}
+.row .x{margin-left:auto;border:0;background:none;color:var(--faint);cursor:pointer;padding:2px 6px;border-radius:4px;font-size:14px}
+.row .x:hover{color:var(--danger);background:var(--raised)}
+.ln{display:inline-flex;align-items:center;gap:4px;font:500 10.5px var(--m);color:var(--muted);background:var(--raised);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.ln::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--lc)}
+.ctl{display:grid;grid-template-columns:76px minmax(0,1fr) 40px;align-items:center;gap:10px;margin:6px 0;color:var(--muted)}
+.ctl b{font:500 12px var(--m);color:var(--fg);text-align:right;white-space:nowrap}
+.ctl.wide{grid-template-columns:76px minmax(0,1fr)}
+.ctl small{grid-column:2/4;margin-top:-4px;font-size:11px;color:var(--T)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:24px;background:transparent;cursor:pointer;--p:50%}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--c) var(--p),var(--raised) var(--p))}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--c) var(--p),var(--raised) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:var(--fg);margin-top:-4.5px;border:0}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--fg);border:0}
+.seg{display:flex;flex-wrap:wrap;gap:2px;background:var(--raised);border-radius:7px;padding:2px}
+.seg button{flex:1;border:0;background:none;color:var(--muted);padding:4px 6px;border-radius:5px;cursor:pointer;font-size:12px;min-height:26px;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--fg);box-shadow:0 0 0 1px var(--line)}
+select{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 6px;color:var(--fg);min-height:30px}
+.danger{color:var(--danger)}
+pre{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px;font:11.5px/1.55 var(--m);overflow-x:auto;color:var(--muted)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;color:var(--muted)}
+.keys kbd{font:11px var(--m);color:var(--fg);background:var(--raised);border-radius:4px;padding:1px 5px;justify-self:start}
 
-/* Key: a grey aluminium utility box. Vent slots, knurled black knobs with a white dot, a green-on-black readout */
-.mod[data-unit=key]{--panel:#d9dad7;--ink:#1b1c1e;--soft:#5b5d61;--line:#bfc0bd;--acc2:#2741d6;--ks:36px;--hf:"Space Mono",monospace;--bf:"Space Mono",monospace;
- background:linear-gradient(#d9dad7,#d9dad7) padding-box,repeating-linear-gradient(90deg,#b5b6b3 0 3px,transparent 3px 7px) top/100% 4px no-repeat;background-color:#d9dad7}
-.mod[data-unit=key] h2{font-size:18px;font-weight:700;text-transform:lowercase}
-.mod[data-unit=key] .screen{background:#14170f;border-radius:2px;padding:8px 10px;color:#7fae73}
-.mod[data-unit=key] .screen b{color:#b6f0a5;font-weight:400;font-size:18px}
-.mod[data-unit=key] .knob{border:0;background:radial-gradient(circle,#2a2b2e 0 58%,transparent 60%),repeating-conic-gradient(#0d0d0e 0 8deg,#2c2d30 8deg 16deg)}
-.mod[data-unit=key] .knob::after{width:5px;height:5px;border-radius:50%;left:calc(50% - 2.5px);top:5px;background:#f2f2f0;transform-origin:50% 13px}
+/* status bar */
+.status{grid-area:status;display:flex;align-items:center;gap:14px;padding:0 12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.status .here{color:var(--fg)}.playing .status .here{color:var(--ok)}
+.form{display:flex;gap:2px;align-items:center}.form span{padding:1px 6px;border-radius:4px;color:var(--faint)}.form span.on{background:var(--raised);color:var(--fg)}
+.jr{display:flex;align-items:center;gap:6px}
+.jr i{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--K)}.jr i.end{background:var(--K)}
+.jr s{text-decoration:none;width:14px;height:2px;background:var(--K);opacity:.6}
+.status .mono{color:var(--faint)}
+#say{overflow:hidden;text-overflow:ellipsis}
 
-/* Harmony: an ivory desk piece with walnut cheeks and brass-skirted wooden knobs */
-.mod[data-unit=harmony]{--panel:#ebe4d3;--ink:#2a2118;--soft:#6c6152;--line:#d6cbb4;--acc2:#2741d6;--ks:42px;--hf:Syne,sans-serif;--bf:Syne,sans-serif;
- border-left:10px solid #5a3a22;border-right:10px solid #5a3a22;border-radius:2px;background-image:linear-gradient(90deg,#00000008,transparent 30%,transparent 70%,#00000008)}
-.mod[data-unit=harmony] h2{font-size:21px;font-weight:700;letter-spacing:-.01em}
-.mod[data-unit=harmony] .screen b{font-weight:700}
-.mod[data-unit=harmony] .knob{border:0;background:radial-gradient(circle at 40% 35%,#7a5233,#4a2f1c 70%);box-shadow:0 0 0 4px #c9a86a,0 0 0 5px #8d7140,0 3px 4px 4px #0003}
-.mod[data-unit=harmony] .knob::after{background:#f1e6cf;width:3px;left:calc(50% - 1.5px)}
-
-/* Phrase: white and exact, like a small calculator. Flat white discs with a blue dot */
-.mod[data-unit=phrase]{--panel:#fbfbfa;--ink:#151515;--soft:#777;--line:#e5e5e3;--acc2:#2741d6;--ks:36px;--hf:"Inter Tight",sans-serif;--bf:"Inter Tight",sans-serif}
-.mod[data-unit=phrase] h2{font-weight:300;font-size:24px;letter-spacing:-.03em;text-transform:lowercase}
-.mod[data-unit=phrase] .knob{border:0;background:#fff;box-shadow:0 1px 0 #fff inset,0 2px 4px #0002,0 0 0 1px #dcdcda}
-.mod[data-unit=phrase] .knob::after{width:6px;height:6px;border-radius:50%;left:calc(50% - 3px);top:5px;background:#2741d6;transform-origin:50% 13px}
-.mod[data-unit=phrase] .dots i{border-radius:2px}
-
-/* Weather: a slate instrument with a lit sky window and tick-marked white knobs */
-.mod[data-unit=weather]{--panel:#27303a;--ink:#e6ebf0;--soft:#97a3af;--line:#3a4552;--acc2:#9bb4ff;--ks:34px;--hf:Sora,sans-serif;--bf:Sora,sans-serif}
-.mod[data-unit=weather] h2{font-weight:300;font-size:20px}
-.mod[data-unit=weather] .screen{background:linear-gradient(180deg,#3d5a80,#8fa6c4 85%,#c9b79c);border-radius:6px;padding:8px 10px;color:#eef3f8}
-.mod[data-unit=weather] .screen b{color:#fff;font-weight:300}
-.mod[data-unit=weather] .meter{background:#ffffff40}.mod[data-unit=weather] .meter i{background:#fff}
-.mod[data-unit=weather] .knob{border:0;background:#e9edf1;outline:2px dotted #6f7d8c;outline-offset:4px}
-.mod[data-unit=weather] .knob::after{background:#27303a}
-.mod[data-unit=weather] .kn,.mod[data-unit=guitar] .kn{gap:8px}
-
-/* Hush voices: the engine's own unit, in the colours of its site. Value arcs in lavender */
-.mod[data-unit=voices]{--panel:#161a20;--ink:#e6e8ec;--soft:#8d95a3;--line:#262c35;--acc2:#c9b8ff;--ks:38px;--hf:Geist,system-ui,sans-serif;--bf:Geist,system-ui,sans-serif}
-.mod[data-unit=voices] h2{font-weight:600;font-size:17px}
-.mod[data-unit=voices] .knob{border:0;background:#0f1216}
-.mod[data-unit=voices] .knob::before{inset:-5px;background:conic-gradient(from -135deg,#c9b8ff 0 calc(var(--pv,0)*270deg),#2b313b calc(var(--pv,0)*270deg) 270deg,transparent 270deg);-webkit-mask:radial-gradient(circle,transparent 61%,#000 63%);mask:radial-gradient(circle,transparent 61%,#000 63%)}
-.mod[data-unit=voices] .knob::after{background:#c9b8ff;width:2px}
-
-/* Drone: an amp head. Oxblood, a grille band, big black knobs with a bone pointer and a scale */
-.mod[data-unit=guitar]{--panel:#7a1b14;--ink:#f0e2d3;--soft:#dcbcae;--line:#93352c;--acc2:#f0e2d3;--ks:44px;--hf:"Big Shoulders Display",sans-serif;--bf:"Barlow Condensed",sans-serif;padding-top:0}
-.mod[data-unit=guitar] h2{font-size:32px;line-height:1;padding:12px 0 10px;margin:0 -16px;padding-left:16px;padding-right:16px;
- background:repeating-linear-gradient(45deg,#2a0b08 0 2px,#3b120d 2px 5px);color:#f0e2d3;border-bottom:3px solid #c8a77a}
-.mod[data-unit=guitar] h2 .badge{color:#c8a77a;font-size:14px}
-.mod[data-unit=guitar] .kn label,.mod[data-unit=guitar] .kn output{font-size:14px}
-.mod[data-unit=guitar] .knob{border:0;background:radial-gradient(circle at 45% 40%,#3a3a3a,#0b0b0b 62%,#000 64%);outline:2px dotted #f0e2d388;outline-offset:3px;box-shadow:0 3px 3px #0007}
-.mod[data-unit=guitar] .knob::after{background:#f0e2d3;width:3px;left:calc(50% - 1.5px)}
-
-/* Game: a black controller with orange marks, rubber pads and pixel lettering */
-.mod[data-unit=game]{--panel:#1b1b1b;--ink:#f2f2f2;--soft:#9a9a9a;--line:#2e2e2e;--acc2:#ff7a1a;--ks:38px;--hf:Silkscreen,monospace;--bf:"Space Mono",monospace}
-.mod[data-unit=game] h2{font-weight:400;font-size:20px;color:#ff7a1a}
-.mod[data-unit=game] .knob{border:0;background:#2b2b2b;box-shadow:0 0 0 2px #3a3a3a,0 3px 0 #000}
-.mod[data-unit=game] .knob::after{width:7px;height:7px;border-radius:50%;left:calc(50% - 3.5px);top:4px;background:#ff7a1a;transform-origin:50% 15px}
-.mod[data-unit=game] .cues{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.mod[data-unit=game] .cues button{border:0;border-radius:6px;background:#2f2f2f;color:#f2f2f2;box-shadow:0 3px 0 #000;font-family:"Space Mono",monospace;min-height:44px}
-.mod[data-unit=game] .cues button:active{transform:translateY(2px);box-shadow:0 1px 0 #000}
-
-svg#wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
-#wires path{fill:none;stroke-linecap:round}#wires g{opacity:.9}
-#wires .dead{opacity:.3}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-
-#status{font-size:13px;color:var(--soft);min-height:1.5em;padding-top:10px}
-.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px 48px;padding-top:40px;padding-bottom:40px}
-.notes h3{margin:0 0 6px;font-weight:600;font-size:15px}
-.notes p{margin:0 0 10px;max-width:60ch;color:var(--soft)}
-.notes p b{color:var(--ink);font-weight:500}
-pre{overflow-x:auto;background:var(--well);padding:12px 14px;border-radius:6px;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:0}
-.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--soft);margin:4px 0 0}
-.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:20px;height:2px;display:inline-block}
-footer{padding-bottom:28px;font-size:13px;color:var(--soft)}
-
-dialog{border:1px solid var(--line);border-radius:10px;padding:0;width:min(640px,calc(100% - 32px));background:var(--panel);color:var(--ink);box-shadow:0 20px 50px #0004}
-dialog::backdrop{background:#0006}
-dialog form{padding:20px;display:flex;flex-direction:column;gap:12px}
-dialog h3{margin:0;font-weight:600;font-size:18px}
-dialog textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
-dialog .row2{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-dialog .row2 .btn.main{margin-left:0}
-dialog .err{color:var(--ctl);min-height:1.5em;margin:0}
-dialog p{margin:0;color:var(--soft)}
+dialog{border:1px solid var(--line);border-radius:12px;padding:0;width:min(620px,calc(100% - 32px));background:var(--panel);color:var(--fg);box-shadow:0 20px 50px #000a}
+dialog::backdrop{background:#000a}
+dialog form{padding:18px;display:flex;flex-direction:column;gap:10px}
+dialog h3{margin:0;font-size:15px;font-weight:600}
+dialog p{margin:0;color:var(--muted)}
+dialog textarea{width:100%;height:220px;font:12px/1.45 var(--m);padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+dialog .r{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+dialog .main{background:var(--accent);color:#0a0b0f;font-weight:600}
+dialog .main:hover{background:#a5b0ff;color:#0a0b0f}
+dialog .err{color:var(--danger);min-height:1.4em}
 </style>
 <script type="importmap">{"imports":{
   "hush-engine":"https://cdn.jsdelivr.net/gh/charlfourie/hush-engine@v1.4.0/dist/hush.mjs",
@@ -177,59 +189,52 @@ dialog p{margin:0;color:var(--soft)}
 }}</script>
 </head>
 <body>
-<header class="band">
-  <div class="mark"><h1>Hush Studio</h1><span>design Hush places by ear</span></div>
-  <div class="tools">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M9 4v16M15 4v16M5 9h14M5 15h14"/></symbol>
+  <symbol id="i-harmony" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="3.5" rx="1"/><rect x="4" y="10.5" width="16" height="3.5" rx="1"/><rect x="4" y="16" width="16" height="3.5" rx="1"/></symbol>
+  <symbol id="i-phrase" viewBox="0 0 24 24"><path d="M3 15c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/></symbol>
+  <symbol id="i-weather" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 2A3 3 0 0 0 7 18z"/></symbol>
+  <symbol id="i-voices" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+  <symbol id="i-guitar" viewBox="0 0 24 24"><path d="M4 7h16M4 10.5h16M4 14h16M4 17.5h16"/><path d="M8 4v17"/></symbol>
+  <symbol id="i-game" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="5"/><path d="M8 10.5v4M6 12.5h4"/><circle cx="16" cy="11.5" r=".6"/><circle cx="17.5" cy="14" r=".6"/></symbol>
+</svg>
+<div class="app" id="app">
+  <header class="bar">
+    <span class="title"><svg class="ico" viewBox="0 0 24 24"><path d="M3 15h6l5-7h7"/><circle cx="3" cy="15" r="1.5"/><circle cx="21" cy="8" r="1.5"/></svg>Hush Studio</span>
+    <span class="sep"></span>
     <input id="name" aria-label="Patch name" maxlength="40">
-    <label class="seed">Seed <input id="seed" type="number" min="0" max="4294967295" step="1"></label>
-    <button class="btn" id="dice" title="A new seed: a different composer with the same patch">New seed</button>
-    <button class="btn" id="undo" disabled>Undo</button>
-    <button class="btn" id="openBtn">Open</button>
-    <button class="btn" id="exportBtn">Export</button>
-    <button class="btn main" id="play" aria-pressed="false">Play</button>
-  </div>
-</header>
-<nav class="band" id="places" aria-label="Places"></nav>
-<main class="band">
-  <div id="rack">
-    <div class="row" id="compose"></div>
-    <div class="row" id="sound"></div>
-    <svg id="wires" aria-hidden="true"></svg>
-  </div>
-  <div id="status" role="status">Drag between jacks to patch. Tap a plugged input to lift its cable.</div>
-</main>
-<section class="band notes">
-  <div>
-    <h3>Cables carry ideas</h3>
-    <p>The top row writes music; the bottom row plays it. A cable carries a <b>key</b>, a <b>chord</b>, a <b>phrase</b> or the <b>weather</b>, never a raw signal, so whatever you patch, every note comes from Hush and stays in key.</p>
-    <p>Ideas need their sources: Harmony writes chords only once a key reaches it, and Phrase writes melody only once chords do. A sound module plays only the ideas that reach it. Red cables are control ideas, such as the form's <b>tension</b>, that turn a knob as the music moves.</p>
+    <label class="chip" title="Each seed is its own composer">seed <input id="seed" type="number" min="0" max="4294967295" step="1"><button class="btn sm" id="dice" type="button" title="A new seed: the same patch, played by a different composer">⟳</button></label>
+    <span class="sp"></span>
+    <button class="btn" id="undo" disabled title="Undo (Ctrl/⌘ Z)" aria-label="Undo"><svg class="ico" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+    <button class="btn" id="openBtn"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open</button>
+    <button class="btn" id="exportBtn"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Export</button>
+    <span class="sep"></span>
+    <button class="btn play" id="play" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24"><path d="M7 5v14l12-7z" fill="currentColor"/></svg><span>Play</span></button>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Places"></nav>
+  <main class="map" id="map" aria-label="Map of ideas">
+    <div id="world"><svg id="lines" aria-hidden="true"></svg><div id="nodes"></div></div>
+    <div class="addwrap"><button class="addbtn" id="addBtn" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Node</button><div class="menu" id="menu" hidden></div></div>
+    <div class="pills" id="pills" aria-live="polite"></div>
+    <div class="zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="zfit" title="Fit the map">⤢</button></div>
     <div class="legend" id="legend"></div>
-  </div>
-  <div>
-    <h3>Places are your game’s rooms</h3>
-    <p>Each place keeps its own knob settings, like the hold and the deck of a ship. Pick a place above and Hush travels there through the keys between, as it would in a game. Cables and levels belong to the whole patch.</p>
-    <p>Knobs marked • are shared by every place. Changes are heard as you make them, and the patch is kept in this browser.</p>
-  </div>
-  <div>
-    <h3>Load a patch in a game</h3>
-    <p>Export gives you JSON. Its <b>options</b> are plain Hush Engine options; <code>patch.mjs</code> adds the Drone and the control cables.</p>
-    <pre id="snippet"></pre>
-  </div>
-</section>
-<footer class="band">Hush Studio <span id="ver"></span> · part of the Hush family with <a href="https://hush.charl.space">Hush Engine</a>, <a href="https://github.com/charlfourie/hush-drone">Hush Drone</a> and Ongoing · free and MIT licensed · <a href="https://github.com/charlfourie/hush-studio">source</a></footer>
+  </main>
+  <aside class="insp" id="insp" aria-label="Inspector"></aside>
+  <footer class="status" id="status"><span class="here" id="here"></span><span class="form" id="form"></span><span class="jr" id="journey"></span><span class="sp"></span><span id="say" role="status"></span><span class="mono" id="ver"></span></footer>
+</div>
 
 <dialog id="exportDlg"><form method="dialog">
   <h3>Export patch</h3>
-  <p>Save this as a <code>.hush.json</code> file next to your game.</p>
+  <p>Save this as a <code>.hush.json</code> file next to your game, and load it with <code>patch.mjs</code>.</p>
   <textarea id="exportText" readonly aria-label="Patch JSON"></textarea>
-  <div class="row2"><button class="btn main" id="copy" type="button">Copy JSON</button><button class="btn" id="save" type="button">Save file</button><span id="copied" role="status"></span><button class="btn" value="close" style="margin-left:auto">Close</button></div>
+  <div class="r"><button class="btn main" id="copy" type="button">Copy JSON</button><button class="btn" id="save" type="button">Save file</button><span id="copied" role="status"></span><span class="sp"></span><button class="btn" value="close">Close</button></div>
 </form></dialog>
 <dialog id="openDlg"><form method="dialog">
   <h3>Open a patch</h3>
   <p>Paste a patch, choose a file, or start again.</p>
   <textarea id="openText" aria-label="Patch JSON to open" placeholder='{"format":"hush-studio-patch", …}'></textarea>
   <p class="err" id="openErr" role="alert"></p>
-  <div class="row2"><button class="btn main" id="openGo" type="button">Open</button><label class="btn">Choose file<input id="file" type="file" accept=".json,application/json" hidden></label><button class="btn" id="example" type="button">The ship example</button><button class="btn" id="blank" type="button">Empty rack</button><button class="btn" value="close" style="margin-left:auto">Close</button></div>
+  <div class="r"><button class="btn main" id="openGo" type="button">Open</button><label class="btn">Choose file<input id="file" type="file" accept=".json,application/json" hidden></label><button class="btn" id="example" type="button">The ship example</button><button class="btn" id="blank" type="button">Empty map</button><span class="sp"></span><button class="btn" value="close">Close</button></div>
 </form></dialog>
 <script type="module" src="./studio.mjs"></script>
 </body>

@@ -1,18 +1,18 @@
 # Hush Studio
 
-A free visual rack for designing [Hush Engine](https://github.com/charlfourie/hush-engine) places and styles by ear.
+A free map of musical ideas for designing [Hush Engine](https://github.com/charlfourie/hush-engine) places and styles by ear.
 
-Cables carry musical ideas, not voltages: a **key**, a **chord**, a **phrase**, the **weather**, and control ideas such as the form's **tension**. Every note still comes from Hush, so whatever you patch stays in key. Patches export as JSON that loads straight into a game.
+Lines carry musical ideas, not voltages: a **key**, a **chord**, a **phrase**, the **weather**, and control ideas such as the form's **tension**. Every note still comes from Hush, so whatever you connect stays in key. Patches export as JSON that loads straight into a game.
 
 Studio is its own app. The engine knows nothing about it, and a game needs only one small file from it (`patch.mjs`).
 
 **Play it:** open `index.html` from a local server (for example `npx serve`), or run `node tools/local.mjs` to write `local/`, a copy with the engine and the Drone beside it that works offline.
 
-## The rack
+## The map
 
-The top row writes music; the bottom row plays it.
+Nodes on the left write music; nodes on the right play it. Each line is one idea, coloured like a transit line.
 
-| Module | Knobs | Jacks |
+| Node | Settings | Ports |
 |---|---|---|
 | **Key** | key, mode, tempo, time | key out |
 | **Harmony** | plain or colour chords, journey or moments form, arc, theme | key in; chord and tension out |
@@ -24,9 +24,9 @@ The top row writes music; the bottom row plays it.
 
 Ideas need their sources: Harmony writes chords only once a key reaches it, and Phrase writes melody only once chords do. A sound module plays only what reaches it.
 
-**Places** are a game's areas. Each place keeps its own settings for the knobs; cables, levels and the seed belong to the whole patch. Choosing a place travels there the way a game would, through the keys between.
+**Places** are a game's areas, shown as tabs. Each place keeps its own settings; lines, levels and the seed belong to the whole patch. Choosing a place travels there the way a game would, through the keys between.
 
-Drag from a jack to a jack to patch, or tap one and then the other. Tap a plugged input to lift its cable, then drop it elsewhere or anywhere empty to unplug. Knobs turn by dragging up and down, step knobs by tapping; arrow keys work on both, and a double-click resets. Undo with the button or Ctrl/⌘-Z. The patch is kept in your browser.
+Drag a node by its header to move it (it snaps to the grid); shift-click or shift-drag to pick several, arrow keys nudge, Delete removes. Drag the empty map to pan, scroll or pinch to zoom, double-click to fit. To connect, drag from a port and drop it on a port or anywhere on a node (it finds the first input that fits), or tap one port and then the other. Click a line to select it, then Delete. The inspector on the right shows the selected node's lines and settings, or the patch help when nothing is selected. Add nodes with **+ Node**. Undo with the button or Ctrl/⌘-Z. The patch, positions included, is kept in your browser.
 
 ## Patches in a game
 
@@ -50,11 +50,11 @@ A patch looks like this:
   "intensity": 0.3,
   "plugins": { "guitar": { "from": "hush-drone" } },
   "links": [{ "from": "tension", "to": "guitar.drive", "amount": 0.35 }],
-  "rack": { … }      // the rack itself, so Studio can open it again
+  "rack": { … }      // the map itself (nodes, positions, lines), so Studio can open it again
 }
 ```
 
-`options` are plain `create()` options, so `create({ ...patch.options, plugins: [drone()] })` works too. `load()` also leaves out plug-ins you don't pass and plays the `links`: each moves a plug-in parameter up to `amount` either side of the place's own setting as its idea rises and falls. `options(patch, …)` and `link(engine, patch)` are there on their own if you build the engine yourself.
+`plugins` is empty when the map has no Drone node. `options` are plain `create()` options, so `create({ ...patch.options, plugins: [drone()] })` works too. `load()` also leaves out plug-ins you don't pass and plays the `links`: each moves a plug-in parameter up to `amount` either side of the place's own setting as its idea rises and falls. `options(patch, …)` and `link(engine, patch)` are there on their own if you build the engine yourself.
 
 ## Development
 

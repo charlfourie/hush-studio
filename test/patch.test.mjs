@@ -41,6 +41,21 @@ test('cables only join ideas that fit, and a chord needs a key', () => {
   assert.equal(mixOf(r, r.cables).bells, 0);
 });
 
+test('a patch from before the map opens with every node in its usual place', () => {
+  const old = compile(example()); delete old.rack.nodes;
+  const r = open(old);
+  assert.deepEqual(Object.keys(r.nodes).sort(), ['game', 'guitar', 'harmony', 'key', 'phrase', 'voices', 'weather']);
+  assert.equal(r.cables.length, 8);
+});
+
+test('without the Drone node the patch has no plug-in and no guitar settings', () => {
+  const r = example(); delete r.nodes.guitar;
+  const p = compile(open(compile(r)));
+  assert.deepEqual(p.plugins, {});
+  assert.equal(p.options.places.hold.plugins, undefined);
+  assert.ok(!p.rack.cables.some((c) => c.to.startsWith('guitar.')));
+});
+
 test('a bad patch is refused, and open() drops cables that do not fit', () => {
   assert.throws(() => open({}));
   const r = open({ rack: { places: { a: { name: 'A', v: { 'key.root': 99 } } }, cables: [{ from: 'key.key', to: 'phrase.chord' }, { from: 'key.key', to: 'harmony.key' }] } });
@@ -59,4 +74,13 @@ test('links move a plug-in parameter around the place setting', () => {
   stop();
   assert.equal(e.plugins[0].params.drive, 0.8);
   e.dispose();
+});
+
+test("the editor's own state reopens as it was (undo, saved work)", () => {
+  const r = example(); r.nodes.key = { x: 100, y: 120 };
+  const back = open(JSON.parse(JSON.stringify(r)));
+  assert.equal(back.name, r.name);
+  assert.deepEqual(back.nodes.key, { x: 100, y: 120 });
+  assert.deepEqual(Object.keys(back.places), Object.keys(r.places));
+  assert.equal(back.cables.length, r.cables.length);
 });
