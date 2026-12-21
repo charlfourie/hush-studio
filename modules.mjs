@@ -242,7 +242,7 @@ export function compile(rack) {
     volume: clamp(rack.rack['game.volume'] ?? 0.6, 0, 1),
   };
   return {
-    format: PATCH_FORMAT, version: 1, name: rack.name, studio: STUDIO_VERSION, engine: '>=1.2',
+    format: PATCH_FORMAT, version: 1, name: rack.name, studio: STUDIO_VERSION, engine: '>=1.3',
     options,
     intensity: rack.rack['game.intensity'] ?? 0.3,
     plugins: { guitar: { from: 'hush-drone', url: 'https://github.com/charlfourie/hush-drone' } },
