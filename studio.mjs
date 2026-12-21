@@ -15,7 +15,7 @@ const GRID = 20;
 const IDEA = { key: '#818cf8', chord: '#e4e7ef', phrase: '#c084fc', weather: '#38bdf8', tension: '#f87171', intensity: '#fbbf24' };
 const UNIT = {
   key: { c: 'var(--K)', tag: 'source' }, harmony: { c: 'var(--C)' }, phrase: { c: 'var(--P)' }, weather: { c: 'var(--W)', tag: 'source' },
-  voices: { c: 'var(--V)' }, guitar: { c: 'var(--D)', tag: 'plug-in' }, game: { c: 'var(--I)' },
+  voices: { c: 'var(--V)' }, guitar: { c: 'var(--D)', tag: 'plug-in' }, game: { c: 'var(--I)' }, clock: { c: 'var(--ok)', tag: 'stopped' },
 };
 const icon = (id, size = 15) => `<svg class="ico" style="width:${size}px;height:${size}px" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
@@ -97,6 +97,10 @@ const BODY = {
   weather: '<div class="v" id="v-weather"></div><div class="bar2"><i id="m-weather" style="background:var(--W)"></i></div>',
   voices: '<div class="v" id="v-voices"></div><div class="lay" id="lay"></div>',
   guitar: '<div class="v mono" id="v-guitar"></div><div class="s" id="s-guitar"></div>',
+  clock: '<div class="clk"><b class="mono" id="c-pos">–.–.–</b><span class="mono" id="c-time">0:00</span></div><div class="leds" id="c-leds"></div>'
+    + '<div class="cl"><span>phrase</span><div class="bar2"><i id="c-ph"></i></div><em class="mono" id="c-phn"></em></div>'
+    + '<div class="cl"><span>chord</span><div class="bar2"><i id="c-ch"></i></div><em class="mono" id="c-chn"></em></div>'
+    + '<div class="s mono" id="c-sub"></div>',
   game: '<div class="cues">' + ['discover', 'reward', 'danger', 'secret'].map((c) => `<button data-cue="${c}">${c}</button>`).join('') + '</div>',
 };
 function nodeHTML(m) {
@@ -548,6 +552,10 @@ function makeEngine() {
   hush = create({ ...opts, place: rack.place });
   hush.setIntensity(patch.intensity, { ramp: 0 });
   unlink = link(hush, patch);
+  clockMarks = { phrases: [], chords: [], start: null };
+  hush.on('start', (e) => { clockMarks.start = e.time; clockMarks.phrases = clockMarks.phrases.filter((m) => m.t >= e.time); clockMarks.chords = clockMarks.chords.filter((m) => m.t >= e.time); });
+  hush.on('phrase', (p) => { const st = hush.state; markClock(clockMarks.phrases, { t: p.time, n: p.phrase, step: 30 / Math.max(1, st.tempo), beats: +String(st.meter).split('/')[0] || 4, form: st.form, rest: !!p.rest }); });
+  hush.on('chord', (c) => markClock(clockMarks.chords, { t: c.time, end: c.time + c.duration, name: c.name ?? '' }));
   hush.on('phrase', (p) => { if (p.played !== false && !p.rest) drawPhrase(p.degrees, p); });
   hush.on('form', (f) => { formSections = f.sections.map((s) => s.role); drawStatus(); });
   hush.on('transition', (t) => { if (t.stage === 'arrive') { say(`Arrived in ${rack.places[t.to]?.name ?? t.to}.`); drawStatus(); } });
@@ -572,6 +580,7 @@ function playingUI() {
   $('play').querySelector('span').textContent = on ? 'Playing' : 'Play';
   $('play').querySelector('svg').innerHTML = on ? '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>' : '<path d="M7 5v14l12-7z" fill="currentColor"/>';
   drawLines(); drawScreens(); if (on) tick();
+  if (!clockRAF) drawClock();
 }
 let lastStrike = null;
 function guitarPlayed(notes) { lastStrike = { notes, t: performance.now() }; drawScreens(); }
@@ -580,6 +589,41 @@ function drawPhrase(degrees, p) {
   el.innerHTML = (degrees || []).slice(0, 16).map((d) => (d == null ? '<i class="r" style="height:20%"></i>' : `<i style="height:${Math.max(12, Math.min(100, 45 + d * 9))}%"></i>`)).join('');
   const s = $('s-phrase'); if (s) s.textContent = p.recall ? `recalling the motif, ${p.recall}` : p.answer ? 'an answer' : p.theme ? `the theme, ${p.theme}` : 'a phrase';
 }
+// ---------- the clock: the engine schedules ahead, so events are kept and read against the audio clock ----------
+let clockMarks = { phrases: [], chords: [], start: null }, clockRAF = 0;
+function markClock(list, m) { list.push(m); if (list.length > 8) list.shift(); }
+const latest = (list, now) => { let a = null; for (const m of list) if (m.t <= now) a = m; return a; };
+function drawClock() {
+  clockRAF = 0;
+  if (!rack.nodes.clock || !$('c-pos')) return;
+  const ctx = hush?.context, on = !!hush?.playing && ctx;
+  const now = on ? ctx.currentTime : 0, ph = on ? latest(clockMarks.phrases, now) : null;
+  const tag = $('t-clock');
+  if (!ph) {
+    set('c-pos', on ? '0.0.0' : '–.–.–'); set('c-time', on && clockMarks.start != null ? fmtTime(now - clockMarks.start) : '0:00');
+    $('c-leds').innerHTML = '<i></i>'.repeat(4); $('c-ph').style.width = '0'; $('c-ch').style.width = '0'; set('c-phn', ''); set('c-chn', '');
+    set('c-sub', on ? 'counting in…' : 'press Play to start the clock');
+    if (tag) { tag.textContent = on ? 'count-in' : 'stopped'; tag.className = 'tag'; }
+    if (on) clockRAF = requestAnimationFrame(drawClock);
+    return;
+  }
+  // the grid is eighth notes; a phrase is two bars
+  const steps = Math.max(0, (now - ph.t) / ph.step), per = 4 * ph.beats, inPh = Math.min(per - 0.001, steps);
+  const bar = ph.n * 2 + Math.floor(inPh / (2 * ph.beats)) + 1, beat = Math.floor(inPh / 2) % ph.beats + 1, half = Math.floor(inPh) % 2 + 1;
+  set('c-pos', `${String(bar).padStart(3, '0')}.${beat}.${half}`);
+  set('c-time', fmtTime(now - (clockMarks.start ?? now)));
+  const frac = inPh / 2 % 1;
+  $('c-leds').innerHTML = Array.from({ length: ph.beats }, (_, i) => `<i class="${i + 1 === beat ? (frac < 0.35 ? 'hit' : 'on') : ''}${i === 0 ? ' one' : ''}"></i>`).join('');
+  $('c-ph').style.width = `${(inPh / per) * 100}%`;
+  const f = ph.form;
+  set('c-phn', f ? `${f.phrase}/${f.phrases}` : `#${ph.n + 1}`);
+  const ch = latest(clockMarks.chords, now);
+  if (ch) { $('c-ch').style.width = `${Math.min(100, ((now - ch.t) / Math.max(0.01, ch.end - ch.t)) * 100)}%`; set('c-chn', ch.name || ''); }
+  set('c-sub', f ? `${ROLE[f.role] ?? f.role} · section ${f.section} of ${f.of}${ph.rest ? ' · melody resting' : ''}` : `${ph.beats}/4${ph.rest ? ' · melody resting' : ''}`);
+  if (tag) { tag.textContent = '▶ running'; tag.className = 'tag live'; }
+  clockRAF = requestAnimationFrame(drawClock);
+}
+const fmtTime = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 let ticking = false;
 function tick() {
   if (ticking) return; ticking = true;
@@ -642,7 +686,7 @@ function drawStatus() {
   const p = rack.places[rack.place], v = p.v, s = hush?.playing ? hush.state : null;
   $('here').textContent = `● ${p.name} · ${s ? s.key : M.NOTES[v['key.root']]} ${modeName(v['key.mode'])}`;
   const roles = formSections ?? (v['harmony.form'] === 'moments' ? ['moment'] : ['intro', 'statement', 'contrast', 'swell', 'return', 'coda']);
-  const now = s?.form?.role, at = s?.form ? s.form.section : -1;
+  const now = s?.form?.role, at = s?.form ? s.form.section - 1 : -1; // section is counted from 1;
   $('form').innerHTML = roles.map((r, i) => `<span class="${(at >= 0 ? i === at : r === now) ? 'on' : ''}">${esc(ROLE[r] ?? r)}</span>`).join('');
   const ids = Object.keys(rack.places), i = ids.indexOf(rack.place), next = ids[(i + 1) % ids.length];
   if (next === rack.place) { $('journey').innerHTML = ''; return; }
