@@ -1,0 +1,14 @@
+{
+  "name": "hush-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A free visual rack for designing Hush places and styles by ear. Cables carry musical ideas, so every patch stays in key.",
+  "type": "module",
+  "main": "patch.mjs",
+  "exports": { ".": "./patch.mjs", "./patch.mjs": "./patch.mjs", "./modules.mjs": "./modules.mjs" },
+  "files": ["patch.mjs", "modules.mjs"],
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "devDependencies": { "hush-engine": "github:charlfourie/hush-engine#c71f9bd93843558150ea01adef52188840577c63" },
+  "license": "MIT",
+  "repository": "github:charlfourie/hush-studio"
+}
