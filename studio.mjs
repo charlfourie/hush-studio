@@ -60,6 +60,8 @@ function jackHTML(m, j, kind) {
   const what = kind === 'out' ? `${label} out` : `${label} in, takes ${j.accepts.join(' or ')}`;
   return `<button class="jack" data-ref="${ref}" data-kind="${kind}" data-idea="${idea}" id="j-${ref}" aria-label="${esc(m.name)}: ${esc(what)}"><span class="hole"><span class="led"></span></span>${esc(label)}</button>`;
 }
+// a maker's line for each unit, like the small print on real gear
+const BADGE = { key: 'K-12', harmony: 'chord writer', phrase: 'melody 16', weather: 'slow air', voices: 'Hush Engine', guitar: 'Hush Drone', game: 'player one' };
 const SCREENS = {
   key: '<div class="screen"><b id="s-key"></b><span id="s-key2"></span></div>',
   harmony: '<div class="screen"><b id="s-chord">–</b><span id="s-form">waiting for a key</span><div class="meter red" title="Tension"><i id="m-tension"></i></div></div>',
@@ -70,7 +72,7 @@ const SCREENS = {
 };
 function moduleHTML(m) {
   return `<section class="mod ${m.row}" data-unit="${m.id}" style="--hp:${m.hp}" aria-label="${esc(m.name)}" id="m-${m.id}">
-    <h2 title="${esc(m.about)}">${esc(m.name)}${m.plugin ? '<small>plug-in</small>' : ''}</h2>
+    <h2 title="${esc(m.about)}">${esc(m.name)}<small class="badge">${esc(BADGE[m.id] ?? '')}</small></h2>
     ${SCREENS[m.id] ?? ''}
     <div class="knobs">${m.knobs.map((k) => knobHTML(m, k)).join('')}</div>
     ${m.cues ? `<div class="cues">${m.cues.map((c) => `<button data-cue="${c}">${c[0].toUpperCase() + c.slice(1)}</button>`).join('')}</div>` : ''}
@@ -102,6 +104,7 @@ function drawKnobs() {
 function drawKnob(ref) {
   const k = M.knobOf(ref), v = valueOf(ref), el = $(`k-${ref}`);
   el.style.setProperty('--a', `${-135 + 270 * pct(k, v)}deg`);
+  el.style.setProperty('--pv', pct(k, v).toFixed(3));
   el.setAttribute('aria-valuetext', shown(k, v));
   if (!k.options) { el.setAttribute('aria-valuemin', k.min); el.setAttribute('aria-valuemax', k.max); el.setAttribute('aria-valuenow', v); }
   $(`o-${ref}`).textContent = shown(k, v);
