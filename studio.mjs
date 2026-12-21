@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const KEY = 'hush-studio:rack';
 // musical ideas in the one accent, at different weights; control ideas in red
-const COLOURS = { key: 'var(--acc2)', chord: 'var(--acc2)', phrase: 'var(--acc2)', weather: 'var(--acc2)', tension: 'var(--ctl)', intensity: 'var(--ctl)' };
+const COLOURS = { key: '#3554f0', chord: '#3554f0', phrase: '#3554f0', weather: '#3554f0', tension: '#ff5a1f', intensity: '#ff5a1f' };
 const DASH = { key: '', chord: '', phrase: '6 4', weather: '1 5', tension: '', intensity: '6 4' };
 const FRAMED = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
 
@@ -69,7 +69,7 @@ const SCREENS = {
   voices: '<div class="screen"><b id="s-voices"></b><span id="s-voices2"></span></div>',
 };
 function moduleHTML(m) {
-  return `<section class="mod ${m.row}" style="--hp:${m.hp}" aria-label="${esc(m.name)}" id="m-${m.id}">
+  return `<section class="mod ${m.row}" data-unit="${m.id}" style="--hp:${m.hp}" aria-label="${esc(m.name)}" id="m-${m.id}">
     <h2 title="${esc(m.about)}">${esc(m.name)}${m.plugin ? '<small>plug-in</small>' : ''}</h2>
     ${SCREENS[m.id] ?? ''}
     <div class="knobs">${m.knobs.map((k) => knobHTML(m, k)).join('')}</div>
@@ -131,7 +131,7 @@ const centre = (ref) => {
 function wire(a, b, idea, cls = '') {
   const [x1, y1] = a, [x2, y2] = b, d = Math.hypot(x2 - x1, y2 - y1), sag = Math.min(90, 16 + d * 0.18);
   const p = `M${x1},${y1} C${x1},${y1 + sag} ${x2},${y2 + sag} ${x2},${y2}`, c = COLOURS[idea] ?? 'var(--ink)';
-  return `<g class="${cls}"><path d="${p}" stroke="var(--panel)" stroke-width="5"/><path d="${p}" stroke="${c}" stroke-width="2" stroke-dasharray="${DASH[idea] ?? ''}"/>
+  return `<g class="${cls}"><path d="${p}" stroke="#000" stroke-opacity=".35" stroke-width="4.5"/><path d="${p}" stroke="${c}" stroke-width="2" stroke-dasharray="${DASH[idea] ?? ''}"/>
     <circle cx="${x1}" cy="${y1}" r="4" fill="${c}"/><circle cx="${x2}" cy="${y2}" r="4" fill="${c}"/></g>`;
 }
 let drag = null; // { anchor: ref, kind: 'out'|'in', idea, x, y, moved, lifted }
