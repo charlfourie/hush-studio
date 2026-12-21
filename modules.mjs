@@ -135,6 +135,11 @@ export const MODULES = [
     outs: [{ id: 'intensity', idea: 'intensity' }],
     cues: ['discover', 'reward', 'danger', 'secret'],
   },
+  {
+    id: 'clock', name: 'Clock', row: 'sound', hp: 6,
+    about: 'Where the music is, like the transport on a synth: bar, beat and step, the phrase and the chord under way. It only watches; nothing goes in or out.',
+    knobs: [], ins: [], outs: [],
+  },
 ];
 export const MODULE = Object.fromEntries(MODULES.map((m) => [m.id, m]));
 
@@ -154,7 +159,7 @@ export function fits(from, to) {
 export const LAYOUT = {
   game: { x: 40, y: 40 }, key: { x: 40, y: 240 }, weather: { x: 40, y: 480 },
   harmony: { x: 340, y: 140 }, phrase: { x: 340, y: 400 },
-  guitar: { x: 660, y: 40 }, voices: { x: 660, y: 340 },
+  guitar: { x: 660, y: 40 }, voices: { x: 660, y: 340 }, clock: { x: 340, y: -120 },
 };
 export const defaultNodes = () => JSON.parse(JSON.stringify(LAYOUT));
 

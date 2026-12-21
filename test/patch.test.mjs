@@ -44,7 +44,7 @@ test('cables only join ideas that fit, and a chord needs a key', () => {
 test('a patch from before the map opens with every node in its usual place', () => {
   const old = compile(example()); delete old.rack.nodes;
   const r = open(old);
-  assert.deepEqual(Object.keys(r.nodes).sort(), ['game', 'guitar', 'harmony', 'key', 'phrase', 'voices', 'weather']);
+  assert.deepEqual(Object.keys(r.nodes).sort(), ['clock', 'game', 'guitar', 'harmony', 'key', 'phrase', 'voices', 'weather']);
   assert.equal(r.cables.length, 8);
 });
 

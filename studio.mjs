@@ -15,7 +15,7 @@ const GRID = 20;
 const IDEA = { key: '#818cf8', chord: '#e4e7ef', phrase: '#c084fc', weather: '#38bdf8', tension: '#f87171', intensity: '#fbbf24' };
 const UNIT = {
   key: { c: 'var(--K)', tag: 'source' }, harmony: { c: 'var(--C)' }, phrase: { c: 'var(--P)' }, weather: { c: 'var(--W)', tag: 'source' },
-  voices: { c: 'var(--V)' }, guitar: { c: 'var(--D)', tag: 'plug-in' }, game: { c: 'var(--I)' },
+  voices: { c: 'var(--V)' }, guitar: { c: 'var(--D)', tag: 'plug-in' }, game: { c: 'var(--I)' }, clock: { c: 'var(--ok)', tag: 'stopped' },
 };
 const icon = (id, size = 15) => `<svg class="ico" style="width:${size}px;height:${size}px" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
@@ -97,6 +97,12 @@ const BODY = {
   weather: '<div class="v" id="v-weather"></div><div class="bar2"><i id="m-weather" style="background:var(--W)"></i></div>',
   voices: '<div class="v" id="v-voices"></div><div class="lay" id="lay"></div>',
   guitar: '<div class="v mono" id="v-guitar"></div><div class="s" id="s-guitar"></div>',
+  clock: '<div class="clk"><b class="mono" id="c-pos">–.–.–</b><span class="mono" id="c-time">0:00</span></div><div class="leds" id="c-leds"></div>'
+    + '<div class="cl"><span>phrase</span><div class="bar2"><i id="c-ph"></i></div><em class="mono" id="c-phn"></em></div>'
+    + '<div class="cl"><span>chord</span><div class="bar2"><i id="c-ch"></i></div><em class="mono" id="c-chn"></em></div>'
+    + '<div class="cl"><span>note</span><div class="bar2"><i id="c-nt"></i></div><em class="mono" id="c-ntn"></em></div>'
+    + '<canvas class="scope" id="c-scope" width="240" height="72" aria-label="Each melody note as it rings: height is pitch, thickness is loudness, the line is now"></canvas>'
+    + '<div class="s mono" id="c-sub"></div>',
   game: '<div class="cues">' + ['discover', 'reward', 'danger', 'secret'].map((c) => `<button data-cue="${c}">${c}</button>`).join('') + '</div>',
 };
 function nodeHTML(m) {
@@ -548,6 +554,13 @@ function makeEngine() {
   hush = create({ ...opts, place: rack.place });
   hush.setIntensity(patch.intensity, { ramp: 0 });
   unlink = link(hush, patch);
+  clockMarks = { phrases: [], chords: [], notes: [], start: null };
+  hush.on('start', (e) => { clockMarks.start = e.time; clockMarks.phrases = clockMarks.phrases.filter((m) => m.t >= e.time); clockMarks.chords = clockMarks.chords.filter((m) => m.t >= e.time); clockMarks.notes = clockMarks.notes.filter((m) => m.t >= e.time); });
+  hush.on('phrase', (p) => { const st = hush.state; markClock(clockMarks.phrases, { t: p.time, n: p.phrase, step: 30 / Math.max(1, st.tempo), beats: +String(st.meter).split('/')[0] || 4, form: st.form, rest: !!p.rest }); });
+  hush.on('chord', (c) => markClock(clockMarks.chords, { t: c.time, end: c.time + c.duration, name: c.name ?? '' }));
+  hush.on('bell', (b) => markNote({ t: b.time, m: b.note, kind: b.instrument, level: b.level }));
+  hush.on('swell', (w) => markNote({ t: w.time, m: w.note, kind: 'swell', level: 0.5 }));
+  hush.on('pulse', (p) => markNote({ t: p.time, m: p.note, kind: 'pulse', level: 0.3 }));
   hush.on('phrase', (p) => { if (p.played !== false && !p.rest) drawPhrase(p.degrees, p); });
   hush.on('form', (f) => { formSections = f.sections.map((s) => s.role); drawStatus(); });
   hush.on('transition', (t) => { if (t.stage === 'arrive') { say(`Arrived in ${rack.places[t.to]?.name ?? t.to}.`); drawStatus(); } });
@@ -572,6 +585,7 @@ function playingUI() {
   $('play').querySelector('span').textContent = on ? 'Playing' : 'Play';
   $('play').querySelector('svg').innerHTML = on ? '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>' : '<path d="M7 5v14l12-7z" fill="currentColor"/>';
   drawLines(); drawScreens(); if (on) tick();
+  if (!clockRAF) drawClock();
 }
 let lastStrike = null;
 function guitarPlayed(notes) { lastStrike = { notes, t: performance.now() }; drawScreens(); }
@@ -580,6 +594,90 @@ function drawPhrase(degrees, p) {
   el.innerHTML = (degrees || []).slice(0, 16).map((d) => (d == null ? '<i class="r" style="height:20%"></i>' : `<i style="height:${Math.max(12, Math.min(100, 45 + d * 9))}%"></i>`)).join('');
   const s = $('s-phrase'); if (s) s.textContent = p.recall ? `recalling the motif, ${p.recall}` : p.answer ? 'an answer' : p.theme ? `the theme, ${p.theme}` : 'a phrase';
 }
+// ---------- the clock: the engine schedules ahead, so events are kept and read against the audio clock ----------
+let clockMarks = { phrases: [], chords: [], notes: [], start: null }, clockRAF = 0;
+// Each note's loudness over time, the way the engine shapes it (attack, then the ring or the swell), 0–1.
+function envelope(n) {
+  const k = n.kind, m = n.m;
+  if (k === 'swell') return { len: 3.26, at: (d) => (d < 3.2 ? 1e-4 ** (1 - d / 3.2) : 0) };
+  if (k === 'pulse') return { len: 0.7, at: (d) => (d < 0.005 ? d / 0.005 : 1e-4 ** (d / 0.7)) };
+  if (k === 'whistle') return { len: 6, at: (d) => (d < 0.35 ? d / 0.35 : d < 1.4 ? 1 : Math.exp(-(d - 1.4) / 0.9)) };
+  const decay = k === 'piano' ? Math.min(6, Math.max(2.5, 5 - (m - 60) * 0.06)) : k === 'gamelan' ? 4.5 : k === 'bell' ? 5 : 4; // recorded instruments: about 4 s
+  return { len: decay + 0.2, at: (d) => (d < 0.012 ? d / 0.012 : 1e-4 ** (d / decay)) };
+}
+function markNote(n) {
+  n.env = envelope(n);
+  const list = clockMarks.notes; list.push(n);
+  const now = hush?.context?.currentTime ?? 0;
+  while (list.length > 80 || (list.length && list[0].t + list[0].env.len < now - 8)) list.shift();
+}
+const noteName = (m) => M.NOTES[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
+const dbOf = (a) => Math.max(0, 1 + Math.log10(Math.max(1e-6, a)) / 3); // 60 dB shown, as the ear hears a ring
+function drawScope(now, on) {
+  const cv = $('c-scope'); if (!cv) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth || 240, h = cv.clientHeight || 72;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const past = 6, ahead = 1.4, pps = w / (past + ahead), nowX = past * pps, X = (t) => nowX + (t - now) * pps;
+  const notes = on ? clockMarks.notes.filter((n) => n.t < now + ahead && n.t + n.env.len > now - past) : [];
+  const mel = notes.filter((n) => n.kind !== 'pulse');
+  let lo = Infinity, hi = -Infinity; for (const n of mel) { lo = Math.min(lo, n.m); hi = Math.max(hi, n.m); }
+  if (!mel.length) { lo = 60; hi = 72; } if (hi - lo < 12) { const c = (hi + lo) / 2; lo = c - 6; hi = c + 6; }
+  const Y = (m) => 8 + (1 - (m - lo) / (hi - lo)) * (h - 22);
+  g.fillStyle = '#ffffff08'; g.fillRect(nowX, 0, w - nowX, h);
+  for (const n of mel) {
+    const x0 = X(n.t), x1 = Math.min(w, X(n.t + n.env.len)), y = Y(n.m), col = n.kind === 'swell' ? '#e4e7ef' : '#c084fc', top = [], bot = [];
+    for (let x = Math.max(0, x0); x <= x1; x += 2) {
+      const d = (x - x0) / pps, r = 1 + 7 * dbOf(n.env.at(d)) * Math.min(1, 0.5 + n.level * 12);
+      top.push([x, y - r]); bot.push([x, y + r]);
+    }
+    if (!top.length) continue;
+    g.beginPath(); top.forEach(([x, yy], i) => (i ? g.lineTo(x, yy) : g.moveTo(x, yy))); bot.reverse().forEach(([x, yy]) => g.lineTo(x, yy)); g.closePath();
+    g.globalAlpha = n.t > now ? 0.35 : 0.85; g.fillStyle = col; g.fill(); g.globalAlpha = 1;
+    if (x0 >= 0 && x0 < w - 20) { g.fillStyle = n.t > now ? '#5a6174' : '#9097aa'; g.font = '9px "JetBrains Mono", monospace'; g.fillText(noteName(n.m), x0 + 2, y - 8 > 8 ? y - 8 : y + 15); }
+  }
+  g.fillStyle = '#fbbf24';
+  for (const n of notes) if (n.kind === 'pulse') { const x = X(n.t); g.globalAlpha = n.t > now ? 0.3 : Math.max(0.15, 1 - (now - n.t) / past); g.fillRect(x, h - 5, 1.5, 4); }
+  g.globalAlpha = 1; g.fillStyle = '#34d399'; g.fillRect(nowX - 0.5, 0, 1, h);
+}
+function markClock(list, m) { list.push(m); if (list.length > 8) list.shift(); }
+const latest = (list, now) => { let a = null; for (const m of list) if (m.t <= now) a = m; return a; };
+function drawClock() {
+  clockRAF = 0;
+  if (!rack.nodes.clock || !$('c-pos')) return;
+  const ctx = hush?.context, on = !!hush?.playing && ctx;
+  const now = on ? ctx.currentTime : 0, ph = on ? latest(clockMarks.phrases, now) : null;
+  const tag = $('t-clock');
+  if (!ph) {
+    set('c-pos', on ? '0.0.0' : '–.–.–'); set('c-time', on && clockMarks.start != null ? fmtTime(now - clockMarks.start) : '0:00');
+    $('c-leds').innerHTML = '<i></i>'.repeat(4); $('c-ph').style.width = '0'; $('c-ch').style.width = '0'; $('c-nt').style.width = '0'; set('c-phn', ''); set('c-chn', ''); set('c-ntn', '');
+    drawScope(now, on);
+    set('c-sub', on ? 'counting in…' : 'press Play to start the clock');
+    if (tag) { tag.textContent = on ? 'count-in' : 'stopped'; tag.className = 'tag'; }
+    if (on) clockRAF = requestAnimationFrame(drawClock);
+    return;
+  }
+  // the grid is eighth notes; a phrase is two bars
+  const steps = Math.max(0, (now - ph.t) / ph.step), per = 4 * ph.beats, inPh = Math.min(per - 0.001, steps);
+  const bar = ph.n * 2 + Math.floor(inPh / (2 * ph.beats)) + 1, beat = Math.floor(inPh / 2) % ph.beats + 1, half = Math.floor(inPh) % 2 + 1;
+  set('c-pos', `${String(bar).padStart(3, '0')}.${beat}.${half}`);
+  set('c-time', fmtTime(now - (clockMarks.start ?? now)));
+  const frac = inPh / 2 % 1;
+  $('c-leds').innerHTML = Array.from({ length: ph.beats }, (_, i) => `<i class="${i + 1 === beat ? (frac < 0.35 ? 'hit' : 'on') : ''}${i === 0 ? ' one' : ''}"></i>`).join('');
+  $('c-ph').style.width = `${(inPh / per) * 100}%`;
+  const f = ph.form;
+  set('c-phn', f ? `${f.phrase}/${f.phrases}` : `#${ph.n + 1}`);
+  const ch = latest(clockMarks.chords, now);
+  if (ch) { $('c-ch').style.width = `${Math.min(100, ((now - ch.t) / Math.max(0.01, ch.end - ch.t)) * 100)}%`; set('c-chn', ch.name || ''); }
+  let nt = null; for (const n of clockMarks.notes) if (n.kind !== 'pulse' && n.t <= now && n.t + n.env.len > now) nt = n;
+  $('c-nt').style.width = nt ? `${Math.min(100, ((now - nt.t) / nt.env.len) * 100)}%` : '0';
+  set('c-ntn', nt ? `${noteName(nt.m)}${nt.kind === 'swell' ? '↗' : ''}` : '');
+  drawScope(now, true);
+  set('c-sub', f ? `${ROLE[f.role] ?? f.role} · section ${f.section} of ${f.of}${ph.rest ? ' · melody resting' : ''}` : `${ph.beats}/4${ph.rest ? ' · melody resting' : ''}`);
+  if (tag) { tag.textContent = '▶ running'; tag.className = 'tag live'; }
+  clockRAF = requestAnimationFrame(drawClock);
+}
+const fmtTime = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 let ticking = false;
 function tick() {
   if (ticking) return; ticking = true;
@@ -642,7 +740,7 @@ function drawStatus() {
   const p = rack.places[rack.place], v = p.v, s = hush?.playing ? hush.state : null;
   $('here').textContent = `● ${p.name} · ${s ? s.key : M.NOTES[v['key.root']]} ${modeName(v['key.mode'])}`;
   const roles = formSections ?? (v['harmony.form'] === 'moments' ? ['moment'] : ['intro', 'statement', 'contrast', 'swell', 'return', 'coda']);
-  const now = s?.form?.role, at = s?.form ? s.form.section : -1;
+  const now = s?.form?.role, at = s?.form ? s.form.section - 1 : -1; // section is counted from 1;
   $('form').innerHTML = roles.map((r, i) => `<span class="${(at >= 0 ? i === at : r === now) ? 'on' : ''}">${esc(ROLE[r] ?? r)}</span>`).join('');
   const ids = Object.keys(rack.places), i = ids.indexOf(rack.place), next = ids[(i + 1) % ids.length];
   if (next === rack.place) { $('journey').innerHTML = ''; return; }

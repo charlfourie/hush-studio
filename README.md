@@ -21,6 +21,7 @@ Nodes on the left write music; nodes on the right play it. Each line is one idea
 | **Hush voices** | instruments, room, gentle, level | drone ← key, pad ← chord, melody ← phrase, air ← weather |
 | **Drone** ([Hush Drone](https://github.com/charlfourie/hush-drone)) | drive, howl, beating, dark, echo, hold, level, mod depth | chord in; drive, howl and echo take control ideas |
 | **Game** | intensity, volume, four cues | intensity out |
+| **Clock** | none | none: it shows where the music is, like a synth's transport (bar.beat.step, beats, phrase, chord and note progress, section) and a scope of each melody note as it rings: height is pitch, thickness its loudness, notes still to come shown faint ahead of the now line |
 
 Ideas need their sources: Harmony writes chords only once a key reaches it, and Phrase writes melody only once chords do. A sound module plays only what reaches it.
 
