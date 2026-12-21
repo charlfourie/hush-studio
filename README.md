@@ -31,7 +31,7 @@ Drag from a jack to a jack to patch, or tap one and then the other. Tap a plugge
 ## Patches in a game
 
 ```js
-import { create } from 'hush-engine';            // 1.2 or later
+import { create } from 'hush-engine';            // 1.3 or later (plug-ins)
 import { drone } from 'hush-drone';              // only if the patch uses the Drone
 import { load } from 'hush-studio';              // patch.mjs
 
@@ -60,6 +60,6 @@ A patch looks like this:
 
 `npm install`, then `npm test`. The tests load patches into the real engine (pinned in `package.json`).
 
-`index.html` loads the engine and the Drone from jsDelivr, pinned to commits. Plug-ins are on Hush Engine's main branch and will be in 1.3; move the pins to the 1.3 tag once it is released.
+`index.html` loads Hush Engine v1.4.0 and the Drone from jsDelivr, each pinned. To move to a new engine release, change the tag there and in `package.json`.
 
 Part of the Hush family, with [Hush Engine](https://github.com/charlfourie/hush-engine), [Hush Drone](https://github.com/charlfourie/hush-drone) and Ongoing. Free and MIT licensed.

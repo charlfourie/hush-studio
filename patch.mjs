@@ -2,7 +2,7 @@
  * Load a Hush Studio patch into a game. This file is all a game needs from Studio: it has no
  * page code, no audio code and no copy of the engine.
  *
- *   import { create } from 'hush-engine';            // 1.2 or later
+ *   import { create } from 'hush-engine';            // 1.3 or later (plug-ins)
  *   import { drone } from 'hush-drone';              // only if the patch uses the Drone
  *   import { load } from './patch.mjs';
  *
