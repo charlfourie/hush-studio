@@ -8,7 +8,9 @@ import { options as patchOptions, link } from './patch.mjs';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const KEY = 'hush-studio:rack';
-const COLOURS = { key: '#f4f1ea', chord: '#141519', phrase: '#9fb0ff', weather: '#8c919b', tension: '#ff3b2f', intensity: '#ff7a45' };
+// musical ideas in the one accent, at different weights; control ideas in red
+const COLOURS = { key: 'var(--acc2)', chord: 'var(--acc2)', phrase: 'var(--acc2)', weather: 'var(--acc2)', tension: 'var(--ctl)', intensity: 'var(--ctl)' };
+const DASH = { key: '', chord: '', phrase: '6 4', weather: '1 5', tension: '', intensity: '6 4' };
 const FRAMED = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
 
 let rack, hush = null, unlink = null, undo = [], saveT = 0, placeT = 0;
@@ -49,7 +51,7 @@ function knobHTML(m, k) {
   const ref = `${m.id}.${k.id}`;
   return `<div class="kn${k.scope === 'rack' ? ' rack' : ''}"><label id="l-${ref}">${esc(k.label)}</label>
     <div class="knob${k.options ? ' step' : ''}" role="slider" tabindex="0" id="k-${ref}" data-ref="${ref}" aria-labelledby="l-${ref}"
-      title="${k.scope === 'rack' ? 'The same in every place' : 'Each place has its own'}${k.options ? '. Tap to step' : '. Drag up or down'}; double-click to reset"></div>
+      title="${k.scope === 'rack' ? 'Shared by every place' : 'Each place has its own'}${k.options ? '. Tap to step' : '. Drag up or down'}; double-click to reset"></div>
     <output id="o-${ref}"></output></div>`;
 }
 function jackHTML(m, j, kind) {
@@ -68,9 +70,8 @@ const SCREENS = {
 };
 function moduleHTML(m) {
   return `<section class="mod ${m.row}" style="--hp:${m.hp}" aria-label="${esc(m.name)}" id="m-${m.id}">
-    <h2>${esc(m.name)}</h2><p class="about">${esc(m.about)}</p>
+    <h2 title="${esc(m.about)}">${esc(m.name)}${m.plugin ? '<small>plug-in</small>' : ''}</h2>
     ${SCREENS[m.id] ?? ''}
-    ${m.id === 'game' ? '<button class="big" id="play2" aria-pressed="false">Play</button>' : ''}
     <div class="knobs">${m.knobs.map((k) => knobHTML(m, k)).join('')}</div>
     ${m.cues ? `<div class="cues">${m.cues.map((c) => `<button data-cue="${c}">${c[0].toUpperCase() + c.slice(1)}</button>`).join('')}</div>` : ''}
     <div class="jacks">
@@ -83,7 +84,7 @@ function build(first = true) {
   if (first) {
     $('compose').innerHTML = M.MODULES.filter((m) => m.row === 'compose').map(moduleHTML).join('');
     $('sound').innerHTML = M.MODULES.filter((m) => m.row === 'sound').map(moduleHTML).join('');
-    $('legend').innerHTML = Object.entries(COLOURS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('');
+    $('legend').innerHTML = Object.keys(COLOURS).map((k) => `<span><svg width="22" height="4"><line x1="1" y1="2" x2="21" y2="2" stroke="${COLOURS[k]}" stroke-width="2" stroke-dasharray="${DASH[k]}"/></svg>${k}</span>`).join('');
     $('ver').textContent = `${M.STUDIO_VERSION}, on Hush Engine ${ENGINE}`;
     bindRack();
     new ResizeObserver(drawWires).observe($('rack'));
@@ -127,11 +128,11 @@ const centre = (ref) => {
   const b = h.getBoundingClientRect();
   return [b.left + b.width / 2 - r.left, b.top + b.height / 2 - r.top];
 };
-function wire(a, b, colour, cls = '') {
-  const [x1, y1] = a, [x2, y2] = b, d = Math.hypot(x2 - x1, y2 - y1), sag = Math.min(150, 30 + d * 0.3);
-  const p = `M${x1},${y1} C${x1},${y1 + sag} ${x2},${y2 + sag} ${x2},${y2}`;
-  return `<g class="${cls}"><path d="${p}" stroke="#000" stroke-opacity=".55" stroke-width="9"/><path d="${p}" stroke="${colour}" stroke-width="6"/>
-    <circle cx="${x1}" cy="${y1}" r="8" fill="${colour}" stroke="#000" stroke-width="2"/><circle cx="${x2}" cy="${y2}" r="8" fill="${colour}" stroke="#000" stroke-width="2"/></g>`;
+function wire(a, b, idea, cls = '') {
+  const [x1, y1] = a, [x2, y2] = b, d = Math.hypot(x2 - x1, y2 - y1), sag = Math.min(90, 16 + d * 0.18);
+  const p = `M${x1},${y1} C${x1},${y1 + sag} ${x2},${y2 + sag} ${x2},${y2}`, c = COLOURS[idea] ?? 'var(--ink)';
+  return `<g class="${cls}"><path d="${p}" stroke="var(--panel)" stroke-width="5"/><path d="${p}" stroke="${c}" stroke-width="2" stroke-dasharray="${DASH[idea] ?? ''}"/>
+    <circle cx="${x1}" cy="${y1}" r="4" fill="${c}"/><circle cx="${x2}" cy="${y2}" r="4" fill="${c}"/></g>`;
 }
 let drag = null; // { anchor: ref, kind: 'out'|'in', idea, x, y, moved, lifted }
 function drawWires() {
@@ -139,9 +140,9 @@ function drawWires() {
   let s = '';
   for (const c of rack.cables) {
     const a = centre(c.from), b = centre(c.to);
-    if (a && b) s += wire(a, b, COLOURS[M.jackOf(c.from).out.idea], live.has(c.from) ? '' : 'dead');
+    if (a && b) s += wire(a, b, M.jackOf(c.from).out.idea, live.has(c.from) ? '' : 'dead');
   }
-  if (drag) { const a = centre(drag.anchor); if (a) s += wire(a, [drag.x, drag.y], COLOURS[drag.idea] ?? '#fff'); }
+  if (drag) { const a = centre(drag.anchor); if (a) s += wire(a, [drag.x, drag.y], drag.idea); }
   $('wires').innerHTML = s;
 }
 function compatible(ref, kind) {
@@ -274,7 +275,6 @@ function bindRack() {
   rackEl.addEventListener('click', (e) => {
     const cue = e.target.closest('[data-cue]');
     if (cue) { if (hush?.playing) { hush.cue(cue.dataset.cue); say(`Cue: ${cue.dataset.cue}, on the next beat, over the chord.`); } else say('Press Play to hear cues.'); }
-    if (e.target.closest('#play2')) togglePlay();
   });
 }
 
@@ -366,7 +366,7 @@ function togglePlay() {
   if (!hush) makeEngine();
   if (hush.playing) { hush.stop(); say('Stopped.'); } else { hush.start(); say('Playing. Turn a knob or move a cable and you hear it.'); }
   const on = hush.playing;
-  for (const b of [$('play'), $('play2')]) { b.setAttribute('aria-pressed', on); b.textContent = on ? 'Stop' : 'Play'; }
+  for (const b of [$('play')]) { b.setAttribute('aria-pressed', on); b.textContent = on ? 'Stop' : 'Play'; }
   if (on) tick();
 }
 function guitarPlayed(notes) {
