@@ -4,20 +4,14 @@ import { create, VERSION as ENGINE, definePlace, modulationPath, NOTE_NAMES } fr
 import { drone } from 'hush-drone';
 import * as M from './modules.mjs';
 import { options as patchOptions, link } from './patch.mjs';
+import { preview } from './preview.mjs';
+import * as D from './draw.mjs';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const KEY = 'hush-studio:rack';
 const FRAMED = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
 const GRID = 20;
-
-// how each node and idea looks
-const IDEA = { key: '#818cf8', chord: '#e4e7ef', phrase: '#c084fc', weather: '#38bdf8', tension: '#f87171', intensity: '#fbbf24' };
-const UNIT = {
-  key: { c: 'var(--K)', tag: 'source' }, harmony: { c: 'var(--C)' }, phrase: { c: 'var(--P)' }, weather: { c: 'var(--W)', tag: 'source' },
-  voices: { c: 'var(--V)' }, guitar: { c: 'var(--D)', tag: 'plug-in' }, game: { c: 'var(--I)' }, clock: { c: 'var(--ok)', tag: 'stopped' },
-};
-const icon = (id, size = 15) => `<svg class="ico" style="width:${size}px;height:${size}px" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
 let rack, hush = null, unlink = null, undo = [], lastSnap = '', saveT = 0, placeT = 0;
 let view = { x: 40, y: 40, k: 1 };
@@ -27,16 +21,17 @@ let formSections = null;
 
 // ---------- keeping the patch ----------
 function boot(data) {
-  try { rack = M.open(data?.rack ?? JSON.parse(localStorage.getItem(KEY))); } catch (e) { rack = M.example(); }
+  try { rack = M.open(data?.rack ?? JSON.parse(localStorage.getItem(KEY))); } catch (e) { rack = settle(M.example()); }
   if (data?.view) view = data.view;
   window.claude?.hot?.snapshot?.(() => ({ rack, view }));
   lastSnap = JSON.stringify(rack);
-  $('ver').textContent = `Studio ${M.STUDIO_VERSION} · Hush Engine ${ENGINE}`;
-  $('legend').innerHTML = Object.entries(IDEA).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('');
+  $('ver').textContent = `Studio ${M.STUDIO_VERSION}, Hush Engine ${ENGINE}`;
   bind();
   build();
   if (!data?.view) requestAnimationFrame(fit);
 }
+// a new map is laid out for the screen it starts on
+function settle(r) { if ($('map').clientWidth < 700) r.nodes = structuredClone(M.NARROW); return r; }
 function keep() {
   clearTimeout(saveT);
   saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(rack)); } catch (e) { /* private mode */ } }, 300);
@@ -58,10 +53,7 @@ function undoOnce() {
 // ---------- the view: pan and zoom ----------
 function applyView() {
   $('world').style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
-  const g = GRID * view.k, m = $('map');
-  m.style.backgroundImage = `radial-gradient(#ffffff17 ${Math.max(0.8, view.k)}px,transparent ${Math.max(1, view.k * 1.2)}px)`;
-  m.style.backgroundSize = `${g}px ${g}px`;
-  m.style.backgroundPosition = `${view.x}px ${view.y}px`;
+  repaint();
 }
 function zoomAt(k, cx, cy) {
   k = Math.min(2, Math.max(0.35, k));
@@ -72,9 +64,9 @@ function fit() {
   const ids = Object.keys(rack.nodes); if (!ids.length) { view = { x: 40, y: 60, k: 1 }; applyView(); return; }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const id of ids) { const el = $(`n-${id}`), n = rack.nodes[id]; x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + el.offsetWidth); y1 = Math.max(y1, n.y + el.offsetHeight); }
-  const r = $('map').getBoundingClientRect(), pad = 56;
-  const k = Math.min(1.25, Math.max(0.35, Math.min((r.width - pad * 2) / (x1 - x0), (r.height - pad * 2 - 30) / (y1 - y0))));
-  view = { k, x: (r.width - (x1 - x0) * k) / 2 - x0 * k, y: (r.height - (y1 - y0) * k) / 2 - y0 * k + 12 };
+  const r = $('map').getBoundingClientRect(), pad = r.width < 700 ? 20 : 30;
+  const k = Math.min(1.25, Math.max(0.35, Math.min(Math.min(r.width - pad * 2, 1160) / (x1 - x0), (r.height - pad * 2 - 24) / (y1 - y0))));
+  view = { k, x: (r.width - (x1 - x0) * k) / 2 - x0 * k, y: (r.height - (y1 - y0) * k) / 2 - y0 * k };
   applyView(); drawLines();
 }
 // a big change in the map's size (a phone turning, a window snapping) fits the map again
@@ -85,38 +77,31 @@ const toWorld = (cx, cy) => { const r = $('map').getBoundingClientRect(); return
 // ---------- nodes ----------
 const valueOf = (ref) => (M.knobOf(ref).scope === 'rack' ? rack.rack : rack.places[rack.place].v)[ref];
 function portHTML(m, j, kind) {
-  const ref = `${m.id}.${j.id}`, idea = kind === 'out' ? j.idea : j.accepts[0];
-  const label = kind === 'out' ? j.idea : j.label;
+  const ref = `${m.id}.${j.id}`, label = kind === 'out' ? j.idea : j.label;
   const takes = kind === 'in' ? `, takes ${j.accepts.join(' or ')}` : '';
-  return `<button class="port ${kind}" id="p-${ref}" data-ref="${ref}" data-kind="${kind}" style="--pc:${IDEA[idea]}" aria-label="${esc(m.name)} ${esc(label)} ${kind === 'in' ? 'input' : 'output'}${esc(takes)}"><span class="h"></span>${esc(label)}</button>`;
+  return `<button class="port ${kind}" id="p-${ref}" data-ref="${ref}" data-kind="${kind}" aria-label="${esc(m.name)} ${esc(label)} ${kind === 'in' ? 'input' : 'output'}${esc(takes)}"><span class="h"></span>${esc(label)}</button>`;
 }
+const art = (id) => `<canvas class="art" id="a-${id}" aria-hidden="true"></canvas>`;
+const progress = (id, label) => `<div class="cl"><span>${label}</span><i id="c-${id}"></i><em id="c-${id}n"></em></div>`;
 const BODY = {
-  key: '<div class="v" id="v-key"></div><div class="s mono" id="s-key"></div>',
-  harmony: '<div class="v" id="v-harmony"></div><div class="s" id="s-harmony"></div><div class="bar2"><i id="m-tension" style="background:var(--T)"></i></div>',
-  phrase: '<div class="s" id="s-phrase" style="margin:0"></div><div class="roll" id="roll"></div>',
-  weather: '<div class="v" id="v-weather"></div><div class="bar2"><i id="m-weather" style="background:var(--W)"></i></div>',
-  voices: '<div class="v" id="v-voices"></div><div class="lay" id="lay"></div>',
-  guitar: '<div class="v mono" id="v-guitar"></div><div class="s" id="s-guitar"></div>',
-  clock: '<div class="clk"><b class="mono" id="c-pos">–.–.–</b><span class="mono" id="c-time">0:00</span></div><div class="leds" id="c-leds"></div>'
-    + '<div class="cl"><span>phrase</span><div class="bar2"><i id="c-ph"></i></div><em class="mono" id="c-phn"></em></div>'
-    + '<div class="cl"><span>chord</span><div class="bar2"><i id="c-ch"></i></div><em class="mono" id="c-chn"></em></div>'
-    + '<div class="cl"><span>note</span><div class="bar2"><i id="c-nt"></i></div><em class="mono" id="c-ntn"></em></div>'
-    + '<canvas class="scope" id="c-scope" width="240" height="72" aria-label="Each melody note as it rings: height is pitch, thickness is loudness, the line is now"></canvas>'
-    + '<div class="s mono" id="c-sub"></div>',
+  key: art('key'), harmony: art('harmony'), phrase: art('phrase'), weather: art('weather'), voices: '', guitar: '',
+  clock: '<div class="clk"><b id="c-pos">–.–.–</b><span id="c-time">0:00</span></div><div class="leds" id="c-leds"></div>'
+    + progress('ph', 'Phrase') + progress('ch', 'Chord') + progress('nt', 'Note')
+    + '<canvas class="art" id="a-clock" role="img" aria-label="Each melody note as it rings, with what comes next on the right"></canvas>',
   game: '<div class="cues">' + ['discover', 'reward', 'danger', 'secret'].map((c) => `<button data-cue="${c}">${c}</button>`).join('') + '</div>',
 };
 function nodeHTML(m) {
-  const n = rack.nodes[m.id], u = UNIT[m.id];
-  return `<div class="node${sel.has(m.id) ? ' sel' : ''}" id="n-${m.id}" data-node="${m.id}" style="left:${n.x}px;top:${n.y}px;--c:${u.c}" tabindex="0" role="group" aria-label="${esc(m.name)}">
-    <div class="nh">${icon(m.id, 14)}<b>${esc(m.name)}</b><span class="tag" id="t-${m.id}">${u.tag ?? ''}</span></div>
-    <div class="nb">${BODY[m.id]}</div>
-    <div class="ports"><div>${m.ins.map((j) => portHTML(m, j, 'in')).join('')}</div><div>${m.outs.map((j) => portHTML(m, j, 'out')).join('')}</div></div>
+  const n = rack.nodes[m.id];
+  return `<div class="node${sel.has(m.id) ? ' sel' : ''}" id="n-${m.id}" data-node="${m.id}" style="left:${n.x}px;top:${n.y}px" tabindex="0" role="group" aria-label="${esc(m.name)}">
+    <h3>${esc(m.name)}</h3><div class="s" id="s-${m.id}"></div>
+    ${BODY[m.id]}
+    <div class="ports"><div>${m.ins.map((j) => portHTML(m, j, 'in')).join('')}</div><div>${m.outs.map((j) => portHTML(m, j, 'out')).join('')}</div>${m.id === 'voices' || m.id === 'guitar' ? art(m.id) : ''}</div>
   </div>`;
 }
 function build() {
   $('nodes').innerHTML = M.MODULES.filter((m) => rack.nodes[m.id]).map(nodeHTML).join('');
   $('name').value = rack.name; $('seed').value = rack.seed;
-  applyView(); drawTabs(); drawPorts(); drawLines(); drawScreens(); drawInspector(); drawPills(); drawStatus(); drawMenu();
+  applyView(); drawTabs(); drawPorts(); drawLines(); drawScreens(); drawInspector(); drawPills(); drawStatus(); drawMenu(); if (!clockRAF) drawClock();
 }
 function drawPorts() {
   const live = M.liveOutputs(rack.cables), into = new Set(rack.cables.map((c) => c.to)), from = new Set(rack.cables.map((c) => c.from));
@@ -132,56 +117,66 @@ function handle(ref) {
   const b = h.getBoundingClientRect();
   return toWorld(b.left + b.width / 2, b.top + b.height / 2);
 }
-// a polyline with its corners cut at 45°, like a transit map
-function chamfer(pts, r = 14) {
-  let d = `M${pts[0][0]} ${pts[0][1]}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [px, py] = pts[i - 1], [x, y] = pts[i], [nx, ny] = pts[i + 1];
-    const l1 = Math.hypot(x - px, y - py), l2 = Math.hypot(nx - x, ny - y);
-    const k = Math.min(r, l1 / 2, l2 / 2);
-    if (k < 1) { d += ` L${x} ${y}`; continue; }
-    d += ` L${x - (x - px) / l1 * k} ${y - (y - py) / l1 * k} L${x + (nx - x) / l2 * k} ${y + (ny - y) / l2 * k}`;
-  }
-  const [lx, ly] = pts[pts.length - 1];
-  return d + ` L${lx} ${ly}`;
-}
-// a transit-map route: out to the right, then one 45° run or one straight run, then in
-function route([x1, y1], [x2, y2]) {
-  const dx = x2 - x1, dy = y2 - y1, ady = Math.abs(dy);
-  if (ady < 1) return `M${x1} ${y1} H${x2}`;
-  if (dx >= ady + 36) {
-    const a = x1 + Math.max(18, (dx - ady) / 2);
-    return `M${x1} ${y1} H${a} L${a + ady} ${y2} H${x2}`;
-  }
-  if (dx >= 40) { const a = x1 + dx / 2; return chamfer([[x1, y1], [a, y1], [a, y2], [x2, y2]]); }
-  // going backwards: out, round, and in from the left
-  const out = x1 + 22, back = x2 - 22, mid = ady < 120 ? Math.max(y1, y2) + 70 : (y1 + y2) / 2;
-  return chamfer([[x1, y1], [out, y1], [out, mid], [back, mid], [back, y2], [x2, y2]]);
-}
+// Each line's dots are worked out once, when something moves, and drawn on the canvas behind the nodes.
+let lines = [];
 function drawLines() {
-  const live = M.liveOutputs(rack.cables), playing = !!hush?.playing;
-  let cas = '', body = '', hits = '', dots = '';
+  const live = M.liveOutputs(rack.cables); let hits = '';
+  lines = [];
   for (const c of rack.cables) {
     const a = handle(c.from), b = handle(c.to); if (!a || !b) continue;
-    const idea = M.jackOf(c.from).out.idea, d = route(a, b), on = live.has(c.from), ctl = !M.IDEAS[idea].music;
-    cas += `<path class="casing" d="${d}"/>`;
-    body += `<path d="${d}" stroke="${IDEA[idea]}" stroke-width="${ctl ? 3.5 : 5}" class="${on ? '' : 'dead'}${selEdge === c.to ? ' chosen' : ''}"/>`;
-    hits += `<path class="hit" d="${d}" data-edge="${c.to}"/>`;
-    if (on && playing) dots += `<circle r="${ctl ? 3.5 : 4}" class="pulse" stroke="${IDEA[idea]}"><animateMotion dur="${{ key: 7, chord: 4, phrase: 3, weather: 11, tension: 6, intensity: 6 }[idea]}s" repeatCount="indefinite" path="${d}"/></circle>`;
+    const idea = M.jackOf(c.from).out.idea, q = D.curve(a, b);
+    lines.push({ pts: D.along(q), idea, live: live.has(c.from), control: !M.IDEAS[idea].music || !!M.jackOf(c.to).in.mod, chosen: selEdge === c.to });
+    hits += `<path class="hit" d="M${q[0]} ${q[1]}C${q.slice(2).join(' ')}" data-edge="${c.to}"/>`;
   }
   if (act?.type === 'wire') {
     const a = handle(act.anchor);
-    if (a) { const d = act.kind === 'out' ? route(a, [act.x, act.y]) : route([act.x, act.y], a); body += `<path class="ghost" d="${d}" stroke="${IDEA[act.idea]}"/>`; }
+    if (a) lines.push({ pts: D.along(act.kind === 'out' ? D.curve(a, [act.x, act.y]) : D.curve([act.x, act.y], a)), idea: act.idea, live: true, chosen: true });
   }
-  $('lines').innerHTML = cas + body + dots + hits;
+  if ($('lines').dataset.d !== hits) { $('lines').innerHTML = hits; $('lines').dataset.d = hits; }
+  repaint();
 }
+
+// ---------- drawing: the music around now, in dots ----------
+const STILL = matchMedia('(prefers-reduced-motion: reduce)');
+let first = null, firstKey = '', sky = [], painting = 0, frameNo = 0;
+// before Play, the map shows how this place will open
+function opening() {
+  const patch = M.compile(rack), key = JSON.stringify([patch.options, patch.intensity]);
+  if (key !== firstKey) {
+    firstKey = key;
+    try { first = preview(patch); first.notes.forEach((n) => { n.env = envelope(n); }); } catch (e) { first = { chords: [], notes: [], weather: [] }; }
+  }
+  return first;
+}
+// what you hear now is a little behind what the engine has already handed over
+const heardNow = () => { const c = hush?.context; return c ? c.currentTime - (c.outputLatency || 0) : 0; };
+function music() {
+  const v = rack.places[rack.place].v, heard = M.liveInputs(rack.cables), live = M.liveOutputs(rack.cables), on = !!hush?.playing;
+  const from = on ? { ...clockMarks, weather: sky } : opening(), now = on ? heardNow() : 60, h = on ? latest(clockMarks.keys, now) : null;
+  const place = definePlace('x', { root: v['key.root'], mode: v['key.mode'] }), s = on ? hush.state : null;
+  const level = (c) => Math.max(0, Math.min(1, c));
+  return {
+    on, now, heard, chords: live.has('harmony.chord') ? from.chords : [], notes: live.has('phrase.phrase') ? from.notes : [], phrases: on ? clockMarks.phrases : [], weather: from.weather,
+    root: h ? h.key.root : place.root, scale: new Set(h ? h.key.scale : place.scale.map((x) => (Math.round(x) + place.root) % 12)), tones: new Set(live.has('harmony.chord') && h ? h.chord.tones : []),
+    strike: heard.has('guitar.chord') ? lastStrike : null,
+    levels: s ? { weather: level((s.weather + 1) / 2), tension: level(s.tension ?? s.intensity), intensity: level(s.intensity) } : {},
+  };
+}
+function paint(all = true) {
+  const d = music();
+  D.drawLines($('wires'), view, lines, STILL.matches ? { ...d, on: false } : d);
+  if (!all) return;
+  for (const id of Object.keys(D.PICTURES)) { const c = $(`a-${id}`); if (c) D.PICTURES[id](c, view.k, id === 'clock' && !d.on ? { ...d, notes: [], now: 0 } : d); }
+}
+function frame() { painting = 0; if (!rack) return; paint(!hush?.playing || STILL.matches || frameNo++ % 2 === 0); if (hush?.playing) painting = requestAnimationFrame(frame); }
+function repaint() { if (!painting) painting = requestAnimationFrame(frame); }
 
 // ---------- pointer: drag nodes, pan, marquee, connect ----------
 const pointers = new Map();
 function bind() {
   const map = $('map');
   map.addEventListener('pointerdown', (e) => {
-    if (e.button > 0 || e.target.closest('.addwrap,.zoom,.legend')) return;
+    if (e.button > 0 || e.target.closest('.zoom')) return;
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.size === 2) { act = { type: 'pinch', d: dist(), k: view.k }; return; }
     const port = e.target.closest('.port'), node = e.target.closest('.node'), edge = e.target.closest('.hit');
@@ -259,12 +254,13 @@ function bind() {
   }, { passive: false });
   map.addEventListener('click', (e) => {
     const cue = e.target.closest('[data-cue]');
-    if (cue) { if (hush?.playing) { hush.cue(cue.dataset.cue); say(`Cue: ${cue.dataset.cue}, on the next beat, over the chord.`); } else say('Press Play to hear cues.'); }
+    if (cue) { if (hush?.playing) { hush.cue(cue.dataset.cue); cue.classList.add('flash'); setTimeout(() => cue.classList.remove('flash'), 900); say(`Cue: ${cue.dataset.cue}, on the next beat, over the chord.`); } else say('Press Play to hear cues.'); }
   });
-  map.addEventListener('dblclick', (e) => { if (!e.target.closest('.node,.addwrap,.zoom')) fit(); });
+  map.addEventListener('dblclick', (e) => { if (!e.target.closest('.node,.zoom')) fit(); });
   $('zin').onclick = () => { const r = $('map').getBoundingClientRect(); zoomAt(view.k * 1.2, r.width / 2, r.height / 2); };
   $('zout').onclick = () => { const r = $('map').getBoundingClientRect(); zoomAt(view.k / 1.2, r.width / 2, r.height / 2); };
   $('zfit').onclick = fit;
+  addEventListener('pointerdown', (e) => { if (!e.target.closest('.addwrap')) closeMenu(); });
   $('addBtn').onclick = () => { const m = $('menu'); m.hidden = !m.hidden; $('addBtn').setAttribute('aria-expanded', !m.hidden); };
   $('menu').onclick = (e) => { const b = e.target.closest('[data-add]'); if (b) addNode(b.dataset.add); };
   addEventListener('keydown', keys);
@@ -334,7 +330,7 @@ function keys(e) {
 function drawMenu() {
   const missing = M.MODULES.filter((m) => !rack.nodes[m.id]);
   $('menu').innerHTML = missing.length
-    ? missing.map((m) => `<button data-add="${m.id}" style="--c:${UNIT[m.id].c}"><span class="mi">${icon(m.id, 14)}</span><span>${esc(m.name)}<small>${esc(m.about)}</small></span></button>`).join('')
+    ? missing.map((m) => `<button data-add="${m.id}">${esc(m.name)}<small>${esc(m.about)}</small></button>`).join('')
     : '<p>Every node is on the map. Each idea has one source, so a node appears once.</p>';
 }
 function closeMenu() { $('menu').hidden = true; $('addBtn').setAttribute('aria-expanded', 'false'); }
@@ -393,97 +389,104 @@ function setKnob(ref, value, commit) {
 
 // ---------- the inspector ----------
 const placeName = () => rack.places[rack.place].name;
-function control(m, k) {
-  const ref = `${m.id}.${k.id}`, v = valueOf(ref);
-  if (k.options) {
-    if (k.options.length <= 4) return `<div class="ctl wide"><span>${esc(k.label)}</span><div class="seg" role="group" aria-label="${esc(k.label)}">${k.options.map(([x, l]) => `<button data-set="${ref}" data-val='${esc(JSON.stringify(x))}' aria-pressed="${x === v}">${esc(l)}</button>`).join('')}</div></div>`;
-    return `<div class="ctl wide"><span>${esc(k.label)}</span><select data-set="${ref}" aria-label="${esc(k.label)}">${k.options.map(([x, l]) => `<option value='${esc(JSON.stringify(x))}'${x === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
-  }
-  const p = ((v - k.min) / (k.max - k.min)) * 100;
-  const shown = k.zero && v === k.min ? k.zero : k.unit ? `${Math.round(v)}` : k.max > 1 ? `${Math.round(v)}` : `${Math.round(v * 100)}`;
-  const modded = m.id === 'guitar' && rack.cables.some((c) => c.to === ref && M.liveInputs(rack.cables).has(c.to));
-  return `<label class="ctl"><span>${esc(k.label)}</span><input type="range" data-set="${ref}" min="${k.min}" max="${k.max}" step="${k.step}" value="${v}" style="--p:${p}%" aria-label="${esc(k.label)}"><b id="o-${ref}">${shown}${k.unit ? ` ${k.unit}` : ''}</b>${modded ? `<small>${esc(M.jackOf(rack.cables.find((c) => c.to === ref).from).out.idea)} moves it as the music plays</small>` : ''}</label>`;
+// a slider, as a row of dots; choices from a list go in the sentence instead
+function dial(ref) {
+  const m = M.MODULE[ref.split('.')[0]], k = M.knobOf(ref), v = valueOf(ref);
+  return `<label class="ctl"><span>${esc(k.label)}</span><b id="o-${ref}">${shown(k, v)}</b><input type="range" data-set="${ref}" min="${k.min}" max="${k.max}" step="${k.step}" value="${v}" style="--p:${((v - k.min) / (k.max - k.min)) * 100}%" aria-label="${esc(m.name)} ${esc(k.label)}"></label>`;
+}
+const shown = (k, v) => (k.zero && v === k.min ? k.zero : k.max > 1 ? `${Math.round(v)}${k.unit ? ` ${k.unit}` : ''}` : `${Math.round(v * 100)}%`);
+const WORDS = {
+  'harmony.form': { journey: 'go on a journey', moments: 'stay in the moment' }, 'harmony.theme': { 0: 'no returning theme', 1: 'a returning theme' },
+  'phrase.motif': { 0: 'freely', 1: 'from one small motif' }, 'key.mode': { majpenta: 'major pentatonic', minpenta: 'minor pentatonic' }, 'voices.style': { chime: 'gamelan', felt: 'felt piano', vibes: 'vibraphone' },
+};
+function choose(ref) {
+  const k = M.knobOf(ref), now = valueOf(ref), word = (x, l) => WORDS[ref]?.[x] ?? (ref === 'key.root' ? l : l.toLowerCase());
+  return `<select data-set="${ref}" aria-label="${esc(k.label)}">${k.options.map(([x, l]) => `<option value='${esc(JSON.stringify(x))}'${x === now ? ' selected' : ''}>${esc(word(x, l))}</option>`).join('')}</select>`;
+}
+const SAY = {
+  key: () => `Play in ${choose('key.root')} ${choose('key.mode')}, in ${choose('key.meter')} time`,
+  harmony: () => `Write ${choose('harmony.harmony')} chords that ${choose('harmony.form')}, with ${choose('harmony.theme')}`,
+  phrase: () => `Write melodies ${choose('phrase.motif')}`,
+  weather: () => 'Light, distance and wind slowly drift',
+  voices: () => `Play ${choose('voices.style')} in a ${choose('voices.room')}`,
+  guitar: () => 'Six loud strings play every chord',
+  game: () => 'Stand in for your game, and hear it follow',
+  clock: () => 'The clock shows where the music is',
+};
+// with nothing chosen: the few settings that change a place the most
+function wholePatch() {
+  const has = (id) => !!rack.nodes[id], play = has('voices') ? ` plays ${choose('voices.style')} in a ${choose('voices.room')}` : ' plays', dials = ['key.tempo', 'phrase.density', 'weather.bright', 'game.volume'].filter((r) => has(r.split('.')[0]));
+  return [`${esc(placeName())}${play}${has('key') ? `, in ${choose('key.root')} ${choose('key.mode')}` : ''}${has('harmony') ? `, with ${choose('harmony.harmony')} chords` : ''}`, dials];
+}
+function inspect(sentence, dials = [], links = '') {
+  const ins = $('insp');
+  ins.classList.toggle('solo', !links);
+  ins.innerHTML = `<div><p class="say">${sentence}</p>${dials.length ? `<div class="dials">${dials.map(dial).join('')}</div>` : ''}</div>${links ? `<div class="links">${links}</div>` : ''}`;
+  fitPicks();
+}
+// browsers that can't size a list to its choice get it measured
+const SIZES = CSS.supports('field-sizing', 'content');
+function fitPicks() {
+  if (SIZES) return;
+  document.querySelectorAll('.say select').forEach((x) => { const t = Object.assign(document.createElement('span'), { textContent: x.selectedOptions[0]?.textContent ?? '' }); t.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap'; x.parentElement.append(t); x.style.width = `${t.offsetWidth + 16}px`; t.remove(); });
 }
 function drawInspector() {
-  const ins = $('insp');
   if (selEdge) {
     const c = rack.cables.find((x) => x.to === selEdge);
     if (!c) { selEdge = null; return drawInspector(); }
-    const idea = M.jackOf(c.from).out.idea, a = M.MODULE[c.from.split('.')[0]], b = M.MODULE[c.to.split('.')[0]], live = M.liveOutputs(rack.cables).has(c.from);
-    ins.innerHTML = `<div class="ih">Inspector<span>Line</span></div>
-      <div class="who" style="--c:${IDEA[idea]}"><div class="av">${icon('phrase', 17)}</div><div><b>${esc(idea[0].toUpperCase() + idea.slice(1))} line</b><small>From ${esc(a.name)} to ${esc(b.name)}${M.jackOf(c.to).in.mod ? `, turning its ${esc(M.jackOf(c.to).in.mod)}` : ''}.</small></div></div>
-      <div class="sec"><p>${live ? 'This idea is flowing.' : `Nothing flows yet: ${esc(a.name)} needs its own input first.`}</p><button class="btn danger" data-del-edge="${c.to}">Remove line</button></div>`;
-    return;
+    const idea = M.jackOf(c.from).out.idea, a = M.MODULE[c.from.split('.')[0]], b = M.MODULE[c.to.split('.')[0]], mod = M.jackOf(c.to).in.mod, live = M.liveOutputs(rack.cables).has(c.from);
+    const carries = { key: 'the key', chord: 'chords', phrase: 'melodies', weather: 'the weather', tension: 'tension', intensity: 'intensity' }[idea];
+    return inspect(live ? `This line carries ${carries} from ${esc(a.name)} to ${esc(b.name)}${mod ? `, turning its ${esc(mod)}` : ''}` : `This line is waiting: ${esc(a.name)} needs its own input first`, [], `<button class="btn" data-del-edge="${c.to}">Remove line</button>`);
   }
-  if (sel.size > 1) {
-    ins.innerHTML = `<div class="ih">Inspector<span>${sel.size} nodes</span></div><div class="sec"><p>${[...sel].map((id) => esc(M.MODULE[id].name)).join(', ')}</p><p>Drag any of them to move them together, or use the arrow keys.</p><button class="btn danger" data-del-nodes>Remove ${sel.size} nodes</button></div>`;
-    return;
-  }
+  if (sel.size > 1) return inspect(`${sel.size} nodes chosen. Drag one and they all move`, [], `<button class="btn" data-del-nodes>Remove all ${sel.size}</button>`);
   if (sel.size === 1) {
     const id = [...sel][0], m = M.MODULE[id], heard = M.liveInputs(rack.cables);
-    const placeKnobs = m.knobs.filter((k) => k.scope !== 'rack'), rackKnobs = m.knobs.filter((k) => k.scope === 'rack');
-    const inRows = m.ins.map((j) => {
+    const ins = m.ins.map((j) => {
       const c = rack.cables.find((x) => x.to === `${id}.${j.id}`);
-      if (!c) return `<div class="row free"><span class="ln" style="--lc:${IDEA[j.accepts[0]]}">${esc(j.label)}</span>takes ${esc(j.accepts.join(' or '))}</div>`;
-      const idea = M.jackOf(c.from).out.idea;
-      return `<div class="row"><span class="ln" style="--lc:${IDEA[idea]}">${esc(idea)}</span>${j.mod ? `→ ${esc(j.mod)}` : `→ ${esc(j.label)}`} <em>${heard.has(c.to) ? `from ${esc(M.MODULE[c.from.split('.')[0]].name)}` : 'waiting'}</em><button class="x" data-del-edge="${c.to}" aria-label="Remove line">×</button></div>`;
+      if (!c) return '';
+      const what = M.jackOf(c.from).out.idea;
+      return `<div class="row"><span><b>${esc(cap(j.label))}</b> ${heard.has(c.to) ? `hears ${esc(j.mod ? what : M.MODULE[c.from.split('.')[0]].name)}` : 'is waiting'}</span><button class="x" data-del-edge="${c.to}" aria-label="Remove the ${esc(what)} line">×</button></div>`;
     }).join('');
-    const outRows = m.outs.map((j) => {
+    const free = m.ins.filter((j) => !rack.cables.some((x) => x.to === `${id}.${j.id}`)).map((j) => esc(j.label));
+    const open = free.length ? `<div class="row"><span>${cap(free.join(', ').replace(/, ([^,]*)$/, ' and $1'))} ${free.length > 1 ? 'are' : 'is'} free</span></div>` : '';
+    const outs = m.outs.map((j) => {
       const to = rack.cables.filter((x) => x.from === `${id}.${j.id}`);
-      return `<div class="row${to.length ? '' : ' free'}"><span class="ln" style="--lc:${IDEA[j.idea]}">${esc(j.idea)}</span>${to.length ? `to ${to.map((c) => esc(M.MODULE[c.to.split('.')[0]].name)).join(', ')}` : 'not heard yet'}</div>`;
+      return `<div class="row"><span><b>${esc(cap(j.idea))}</b> ${to.length ? `goes to ${[...new Set(to.map((c) => esc(M.MODULE[c.to.split('.')[0]].name)))].join(', ').replace(/, ([^,]*)$/, ' and $1')}` : 'isn’t heard yet'}</span></div>`;
     }).join('');
-    ins.innerHTML = `<div class="ih">Inspector<span>Node</span></div>
-      <div class="who" style="--c:${UNIT[id].c}"><div class="av">${icon(id, 17)}</div><div><b>${esc(m.name)}</b><small>${esc(m.about)}</small></div></div>
-      ${m.ins.length ? `<div class="sec"><h6>Lines in</h6>${inRows}</div>` : ''}
-      ${m.outs.length ? `<div class="sec"><h6>Lines out</h6>${outRows}</div>` : ''}
-      ${placeKnobs.length ? `<div class="sec" style="--c:${UNIT[id].c}"><h6>Settings <span>in ${esc(placeName())}</span></h6>${placeKnobs.map((k) => control(m, k)).join('')}</div>` : ''}
-      ${rackKnobs.length ? `<div class="sec" style="--c:${UNIT[id].c}"><h6>${id === 'game' ? 'The game' : 'Level'} <span>every place</span></h6>${rackKnobs.map((k) => control(m, k)).join('')}</div>` : ''}
-      <div class="sec"><button class="btn danger" data-del-nodes>Remove ${esc(m.name)}</button></div>`;
-    return;
+    return inspect(SAY[id](), m.knobs.filter((k) => !k.options).map((k) => `${id}.${k.id}`), `${ins}${open}${outs}<button class="btn" data-del-nodes>Remove ${esc(m.name)}</button>`);
   }
-  const ids = Object.keys(rack.places), other = ids.find((x) => x !== rack.place) ?? rack.place;
-  ins.innerHTML = `<div class="ih">Inspector<span>Patch</span></div>
-    <div class="sec" style="border:0"><h6>How it works</h6>
-      <p>Each line carries one <b>idea</b>: a key, chords, a melody's phrases, the weather, or the form's tension. Every note still comes from Hush, so whatever you connect stays in key.</p>
-      <p>Ideas need their sources. Harmony writes chords once a key reaches it, and Phrase writes melody once chords do. A sound plays only the ideas that reach it. Thin lines turn a knob as the music moves.</p></div>
-    <div class="sec"><h6>On the map</h6><div class="keys">
-      <kbd>drag</kbd><span>a node to move it, or the background to pan</span>
-      <kbd>port → node</kbd><span>drag from a port and drop on a node to connect</span>
-      <kbd>shift</kbd><span>click to add to the selection, or drag a box</span>
-      <kbd>⌫</kbd><span>remove what's selected</span>
-      <kbd>scroll</kbd><span>pan; pinch or ⌘/Ctrl to zoom; double-click to fit</span>
-      <kbd>⌘Z</kbd><span>undo</span></div></div>
-    <div class="sec"><h6>Places</h6><p>Each place, like a game's rooms, keeps its own settings. The lines belong to the whole patch. Choosing a place moves the music there through the keys in between.</p></div>
-    <div class="sec"><h6>In a game</h6><pre>import { create } from 'hush-engine';
+  inspect(...wholePatch());
+}
+const cap = (t) => t[0].toUpperCase() + t.slice(1);
+const gameCode = () => `import { create } from 'hush-engine';
 import { drone } from 'hush-drone';
 import { load } from 'hush-studio';
 
-const patch = await (await fetch('${esc(fileName())}')).json();
+const patch = await (await fetch('${fileName()}')).json();
 const hush = load(create, patch, { plugins: { guitar: drone } });
 button.onclick = () => hush.start();
-hush.transition('${esc(other)}');</pre></div>`;
-}
+hush.transition('${Object.keys(rack.places).find((x) => x !== rack.place) ?? rack.place}');`;
 function bindChrome() {
   const ins = $('insp');
   ins.addEventListener('input', (e) => {
     const r = e.target.closest('input[type=range][data-set]'); if (!r) return;
     const k = M.knobOf(r.dataset.set), v = +r.value;
     r.style.setProperty('--p', `${((v - k.min) / (k.max - k.min)) * 100}%`);
-    const o = $(`o-${r.dataset.set}`); if (o) o.textContent = k.zero && v === k.min ? k.zero : k.max > 1 ? `${Math.round(v)}${k.unit ? ` ${k.unit}` : ''}` : `${Math.round(v * 100)}`;
+    const o = $(`o-${r.dataset.set}`); if (o) o.textContent = shown(k, v);
     setKnob(r.dataset.set, v, false);
   });
   ins.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches('input[type=range][data-set]')) remember();
-    if (t.matches('select[data-set]')) { setKnob(t.dataset.set, JSON.parse(t.value), true); }
+    if (t.matches('select[data-set]')) { setKnob(t.dataset.set, JSON.parse(t.value), true); fitPicks(); }
   });
   ins.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.set) { setKnob(b.dataset.set, JSON.parse(b.dataset.val), true); b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); }
     if (b.dataset.delEdge) removeEdge(b.dataset.delEdge);
     if ('delNodes' in b.dataset) removeNodes([...sel]);
   });
 
+  $('helpBtn').onclick = () => { $('gameCode').textContent = gameCode(); $('helpDlg').showModal(); };
   $('play').onclick = togglePlay;
   $('undo').onclick = undoOnce;
   $('name').addEventListener('input', () => { rack.name = $('name').value.slice(0, 40) || 'Untitled'; keep(); });
@@ -506,8 +509,8 @@ function bindChrome() {
   $('openBtn').onclick = () => { $('openErr').textContent = ''; $('openDlg').showModal(); };
   $('openGo').onclick = () => { try { openRack(M.open(JSON.parse($('openText').value)), 'Patch opened.'); } catch (e) { $('openErr').textContent = e instanceof SyntaxError ? 'That isn’t valid JSON.' : e.message; } };
   $('file').onchange = async () => { const f = $('file').files[0]; if (!f) return; try { openRack(M.open(JSON.parse(await f.text())), `Opened ${f.name}.`); } catch (e) { $('openErr').textContent = `Couldn’t open ${f.name}: ${e.message}`; } $('file').value = ''; };
-  $('example').onclick = () => openRack(M.example(), 'The ship example: a hold and a deck.');
-  $('blank').onclick = () => { const r = M.blank(); openRack(r, 'An empty map. Start by dragging Key’s output onto Harmony.'); };
+  $('example').onclick = () => openRack(settle(M.example()), 'The ship example: a hold and a deck.');
+  $('blank').onclick = () => { const r = settle(M.blank()); openRack(r, 'An empty map. Start by dragging Key’s output onto Harmony.'); };
   addEventListener('resize', () => drawLines());
   document.fonts?.ready.then(() => drawLines());
 }
@@ -518,8 +521,8 @@ const fileName = () => `${(rack.name || 'patch').toLowerCase().replace(/[^a-z0-9
 // ---------- places ----------
 function drawTabs() {
   const ids = Object.keys(rack.places);
-  $('tabs').innerHTML = ids.map((id) => `<button class="tab" role="tab" data-place="${esc(id)}" aria-selected="${id === rack.place}" title="Double-click to rename"><span class="dot"></span>${esc(rack.places[id].name)}${id === rack.place && ids.length > 1 ? `<span class="x" data-del="${esc(id)}" aria-label="Remove place">×</span>` : ''}</button>`).join('')
-    + '<button class="tab add" title="A new place, starting from this one" aria-label="Add a place">+</button>';
+  $('tabs').innerHTML = ids.map((id) => `<button class="tab" role="tab" data-place="${esc(id)}" aria-selected="${id === rack.place}" title="Double-click to rename">${esc(rack.places[id].name)}${id === rack.place && ids.length > 1 ? `<span class="x" data-del="${esc(id)}" aria-label="Remove place">×</span>` : ''}</button>`).join('')
+    + '<button class="tab add" title="A new place, starting from this one" aria-label="Add a place">Add a place</button>';
 }
 function goTo(id) {
   if (!rack.places[id] || id === rack.place) return;
@@ -550,14 +553,15 @@ function rename(id) {
 // ---------- sound ----------
 function makeEngine() {
   const patch = M.compile(rack);
-  const opts = patchOptions(patch, { plugins: rack.nodes.guitar ? { guitar: drone } : {}, pluginOptions: { guitar: { gain: 0.45, onPlay: ({ notes }) => guitarPlayed(notes) } } });
+  const opts = patchOptions(patch, { plugins: rack.nodes.guitar ? { guitar: drone } : {}, pluginOptions: { guitar: { gain: 0.45, onPlay: ({ notes, time }) => guitarPlayed(notes, time) } } });
   hush = create({ ...opts, place: rack.place });
   hush.setIntensity(patch.intensity, { ramp: 0 });
   unlink = link(hush, patch);
-  clockMarks = { phrases: [], chords: [], notes: [], start: null };
+  clockMarks = { phrases: [], chords: [], notes: [], keys: [], start: null }; sky = []; lastStrike = null;
   hush.on('start', (e) => { clockMarks.start = e.time; clockMarks.phrases = clockMarks.phrases.filter((m) => m.t >= e.time); clockMarks.chords = clockMarks.chords.filter((m) => m.t >= e.time); clockMarks.notes = clockMarks.notes.filter((m) => m.t >= e.time); });
   hush.on('phrase', (p) => { const st = hush.state; markClock(clockMarks.phrases, { t: p.time, n: p.phrase, step: 30 / Math.max(1, st.tempo), beats: +String(st.meter).split('/')[0] || 4, form: st.form, rest: !!p.rest }); });
-  hush.on('chord', (c) => markClock(clockMarks.chords, { t: c.time, end: c.time + c.duration, name: c.name ?? '' }));
+  hush.on('chord', (c) => markClock(clockMarks.chords, { t: c.time, end: c.time + c.duration, name: c.name ?? '', notes: c.notes }));
+  hush.on('harmony', (h) => markClock(clockMarks.keys, { t: h.time, key: h.key, chord: h.chord }));
   hush.on('bell', (b) => markNote({ t: b.time, m: b.note, kind: b.instrument, level: b.level }));
   hush.on('swell', (w) => markNote({ t: w.time, m: w.note, kind: 'swell', level: 0.5 }));
   hush.on('pulse', (p) => markNote({ t: p.time, m: p.note, kind: 'pulse', level: 0.3 }));
@@ -582,20 +586,17 @@ function playingUI() {
   const on = !!hush?.playing;
   $('app').classList.toggle('playing', on);
   $('play').setAttribute('aria-pressed', on);
-  $('play').querySelector('span').textContent = on ? 'Playing' : 'Play';
-  $('play').querySelector('svg').innerHTML = on ? '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>' : '<path d="M7 5v14l12-7z" fill="currentColor"/>';
+  $('play').setAttribute('aria-label', on ? 'Stop' : 'Play');
+  $('play').querySelector('svg').innerHTML = on ? '<path d="M4.5 4.5h11v11h-11z"/>' : '<path d="M6 3.5v13l11-6.5z"/>';
   drawLines(); drawScreens(); if (on) tick();
   if (!clockRAF) drawClock();
 }
 let lastStrike = null;
-function guitarPlayed(notes) { lastStrike = { notes, t: performance.now() }; drawScreens(); }
-function drawPhrase(degrees, p) {
-  const el = $('roll'); if (!el) return;
-  el.innerHTML = (degrees || []).slice(0, 16).map((d) => (d == null ? '<i class="r" style="height:20%"></i>' : `<i style="height:${Math.max(12, Math.min(100, 45 + d * 9))}%"></i>`)).join('');
-  const s = $('s-phrase'); if (s) s.textContent = p.recall ? `recalling the motif, ${p.recall}` : p.answer ? 'an answer' : p.theme ? `the theme, ${p.theme}` : 'a phrase';
-}
+function guitarPlayed(notes, time) { lastStrike = { notes, t: time ?? heardNow() }; drawScreens(); }
+let phraseSays = '';
+function drawPhrase(degrees, p) { phraseSays = p.recall ? `recalling the motif, ${p.recall}` : p.answer ? 'an answer' : p.theme ? `the theme, ${p.theme}` : 'a new phrase'; }
 // ---------- the clock: the engine schedules ahead, so events are kept and read against the audio clock ----------
-let clockMarks = { phrases: [], chords: [], notes: [], start: null }, clockRAF = 0;
+let clockMarks = { phrases: [], chords: [], notes: [], keys: [], start: null }, clockRAF = 0;
 // Each note's loudness over time, the way the engine shapes it (attack, then the ring or the swell), 0–1.
 function envelope(n) {
   const k = n.kind, m = n.m;
@@ -609,79 +610,47 @@ function markNote(n) {
   n.env = envelope(n);
   const list = clockMarks.notes; list.push(n);
   const now = hush?.context?.currentTime ?? 0;
-  while (list.length > 80 || (list.length && list[0].t + list[0].env.len < now - 8)) list.shift();
+  while (list.length > 80 || (list.length && list[0].t + list[0].env.len < now - 18)) list.shift();
 }
 const noteName = (m) => M.NOTES[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
-const dbOf = (a) => Math.max(0, 1 + Math.log10(Math.max(1e-6, a)) / 3); // 60 dB shown, as the ear hears a ring
-function drawScope(now, on) {
-  const cv = $('c-scope'); if (!cv) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth || 240, h = cv.clientHeight || 72;
-  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const past = 6, ahead = 1.4, pps = w / (past + ahead), nowX = past * pps, X = (t) => nowX + (t - now) * pps;
-  const notes = on ? clockMarks.notes.filter((n) => n.t < now + ahead && n.t + n.env.len > now - past) : [];
-  const mel = notes.filter((n) => n.kind !== 'pulse');
-  let lo = Infinity, hi = -Infinity; for (const n of mel) { lo = Math.min(lo, n.m); hi = Math.max(hi, n.m); }
-  if (!mel.length) { lo = 60; hi = 72; } if (hi - lo < 12) { const c = (hi + lo) / 2; lo = c - 6; hi = c + 6; }
-  const Y = (m) => 8 + (1 - (m - lo) / (hi - lo)) * (h - 22);
-  g.fillStyle = '#ffffff08'; g.fillRect(nowX, 0, w - nowX, h);
-  for (const n of mel) {
-    const x0 = X(n.t), x1 = Math.min(w, X(n.t + n.env.len)), y = Y(n.m), col = n.kind === 'swell' ? '#e4e7ef' : '#c084fc', top = [], bot = [];
-    for (let x = Math.max(0, x0); x <= x1; x += 2) {
-      const d = (x - x0) / pps, r = 1 + 7 * dbOf(n.env.at(d)) * Math.min(1, 0.5 + n.level * 12);
-      top.push([x, y - r]); bot.push([x, y + r]);
-    }
-    if (!top.length) continue;
-    g.beginPath(); top.forEach(([x, yy], i) => (i ? g.lineTo(x, yy) : g.moveTo(x, yy))); bot.reverse().forEach(([x, yy]) => g.lineTo(x, yy)); g.closePath();
-    g.globalAlpha = n.t > now ? 0.35 : 0.85; g.fillStyle = col; g.fill(); g.globalAlpha = 1;
-    if (x0 >= 0 && x0 < w - 20) { g.fillStyle = n.t > now ? '#5a6174' : '#9097aa'; g.font = '9px "JetBrains Mono", monospace'; g.fillText(noteName(n.m), x0 + 2, y - 8 > 8 ? y - 8 : y + 15); }
-  }
-  g.fillStyle = '#fbbf24';
-  for (const n of notes) if (n.kind === 'pulse') { const x = X(n.t); g.globalAlpha = n.t > now ? 0.3 : Math.max(0.15, 1 - (now - n.t) / past); g.fillRect(x, h - 5, 1.5, 4); }
-  g.globalAlpha = 1; g.fillStyle = '#34d399'; g.fillRect(nowX - 0.5, 0, 1, h);
-}
-function markClock(list, m) { list.push(m); if (list.length > 8) list.shift(); }
+function markClock(list, m) { list.push(m); if (list.length > 24) list.shift(); }
 const latest = (list, now) => { let a = null; for (const m of list) if (m.t <= now) a = m; return a; };
 function drawClock() {
   clockRAF = 0;
   if (!rack.nodes.clock || !$('c-pos')) return;
   const ctx = hush?.context, on = !!hush?.playing && ctx;
-  const now = on ? ctx.currentTime : 0, ph = on ? latest(clockMarks.phrases, now) : null;
-  const tag = $('t-clock');
+  const now = on ? heardNow() : 0, ph = on ? latest(clockMarks.phrases, now) : null;
+  const bar = (id, f) => $(id).style.setProperty('--v', `${Math.min(100, f * 100)}%`);
   if (!ph) {
     set('c-pos', on ? '0.0.0' : '–.–.–'); set('c-time', on && clockMarks.start != null ? fmtTime(now - clockMarks.start) : '0:00');
-    $('c-leds').innerHTML = '<i></i>'.repeat(4); $('c-ph').style.width = '0'; $('c-ch').style.width = '0'; $('c-nt').style.width = '0'; set('c-phn', ''); set('c-chn', ''); set('c-ntn', '');
-    drawScope(now, on);
-    set('c-sub', on ? 'counting in…' : 'press Play to start the clock');
-    if (tag) { tag.textContent = on ? 'count-in' : 'stopped'; tag.className = 'tag'; }
+    $('c-leds').innerHTML = '<i></i>'.repeat(4); ['c-ph', 'c-ch', 'c-nt'].forEach((id) => bar(id, 0)); set('c-phn', ''); set('c-chn', ''); set('c-ntn', '');
+    set('s-clock', on ? 'counting in' : 'waiting for Play');
     if (on) clockRAF = requestAnimationFrame(drawClock);
     return;
   }
   // the grid is eighth notes; a phrase is two bars
   const steps = Math.max(0, (now - ph.t) / ph.step), per = 4 * ph.beats, inPh = Math.min(per - 0.001, steps);
-  const bar = ph.n * 2 + Math.floor(inPh / (2 * ph.beats)) + 1, beat = Math.floor(inPh / 2) % ph.beats + 1, half = Math.floor(inPh) % 2 + 1;
-  set('c-pos', `${String(bar).padStart(3, '0')}.${beat}.${half}`);
+  const barNo = ph.n * 2 + Math.floor(inPh / (2 * ph.beats)) + 1, beat = Math.floor(inPh / 2) % ph.beats + 1, half = Math.floor(inPh) % 2 + 1;
+  set('c-pos', `${String(barNo).padStart(3, '0')}.${beat}.${half}`);
   set('c-time', fmtTime(now - (clockMarks.start ?? now)));
   const frac = inPh / 2 % 1;
-  $('c-leds').innerHTML = Array.from({ length: ph.beats }, (_, i) => `<i class="${i + 1 === beat ? (frac < 0.35 ? 'hit' : 'on') : ''}${i === 0 ? ' one' : ''}"></i>`).join('');
-  $('c-ph').style.width = `${(inPh / per) * 100}%`;
+  $('c-leds').innerHTML = Array.from({ length: ph.beats }, (_, i) => `<i class="${i + 1 === beat ? (frac < 0.35 ? 'hit' : 'on') : ''}"></i>`).join('');
+  bar('c-ph', inPh / per);
   const f = ph.form;
   set('c-phn', f ? `${f.phrase}/${f.phrases}` : `#${ph.n + 1}`);
   const ch = latest(clockMarks.chords, now);
-  if (ch) { $('c-ch').style.width = `${Math.min(100, ((now - ch.t) / Math.max(0.01, ch.end - ch.t)) * 100)}%`; set('c-chn', ch.name || ''); }
+  if (ch) { bar('c-ch', (now - ch.t) / Math.max(0.01, ch.end - ch.t)); set('c-chn', ch.name || ''); }
   let nt = null; for (const n of clockMarks.notes) if (n.kind !== 'pulse' && n.t <= now && n.t + n.env.len > now) nt = n;
-  $('c-nt').style.width = nt ? `${Math.min(100, ((now - nt.t) / nt.env.len) * 100)}%` : '0';
+  bar('c-nt', nt ? (now - nt.t) / nt.env.len : 0);
   set('c-ntn', nt ? `${noteName(nt.m)}${nt.kind === 'swell' ? '↗' : ''}` : '');
-  drawScope(now, true);
-  set('c-sub', f ? `${ROLE[f.role] ?? f.role} · section ${f.section} of ${f.of}${ph.rest ? ' · melody resting' : ''}` : `${ph.beats}/4${ph.rest ? ' · melody resting' : ''}`);
-  if (tag) { tag.textContent = '▶ running'; tag.className = 'tag live'; }
+  set('s-clock', f ? `${ROLE[f.role] ?? f.role}, section ${f.section} of ${f.of}` : `${ph.beats}/4`);
   clockRAF = requestAnimationFrame(drawClock);
 }
 const fmtTime = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 let ticking = false;
 function tick() {
   if (ticking) return; ticking = true;
-  const loop = () => { if (!hush?.playing) { ticking = false; drawScreens(); return; } drawScreens(); drawStatus(); setTimeout(loop, 500); };
+  const loop = () => { if (!hush?.playing) { ticking = false; drawScreens(); return; } sky.push({ t: heardNow(), v: hush.state.weather }); if (sky.length > 100) sky.shift(); drawScreens(); drawStatus(); setTimeout(loop, 500); };
   loop();
 }
 
@@ -692,53 +661,30 @@ const modeName = (m) => M.MODULE.key.knobs[1].options.find(([x]) => x === m)?.[1
 function drawScreens() {
   const v = rack.places[rack.place].v, heard = M.liveInputs(rack.cables), live = M.liveOutputs(rack.cables);
   const s = hush?.playing ? hush.state : null;
-  set('v-key', s ? `${s.key} ${modeName(v['key.mode'])}` : `${M.NOTES[v['key.root']]} ${modeName(v['key.mode'])}`);
-  set('s-key', `${s ? Math.round(s.tempo) : v['key.tempo']} bpm · ${s ? s.meter : `${v['key.meter']}/4`}`);
-  const tag = (id, text, cls = '') => { const t = $(`t-${id}`); if (t) { t.textContent = text; t.className = `tag ${cls}`; } };
-  if (!live.has('harmony.chord')) { set('v-harmony', '–'); set('s-harmony', 'waiting for a key'); tag('harmony', 'no key', 'warn'); }
-  else {
-    tag('harmony', v['harmony.harmony']);
-    if (s) { set('v-harmony', s.chordName || '–'); set('s-harmony', s.form ? `${ROLE[s.form.role] ?? s.form.role}${s.form.cadence ? `, heading for a ${s.form.cadence} cadence` : ''}` : s.section); }
-    else { set('v-harmony', v['harmony.harmony'] === 'colour' ? 'colour chords' : 'plain chords'); set('s-harmony', `a ${v['harmony.form']}`); }
-  }
-  const mt = $('m-tension'); if (mt) mt.style.width = s && live.has('harmony.chord') ? `${Math.round((s.tension ?? s.intensity) * 100)}%` : '0';
-  if (!live.has('phrase.phrase')) { set('s-phrase', 'waiting for chords'); if ($('roll')) $('roll').innerHTML = ''; tag('phrase', 'no chords', 'warn'); }
-  else { tag('phrase', v['phrase.motif'] ? 'motif' : ''); if (!s) set('s-phrase', 'ready to write melody'); else if (s.resting) set('s-phrase', 'resting this section'); }
-  if (s) { const w = s.weather; set('v-weather', w > 0.35 ? 'clearing' : w < -0.35 ? 'closing in' : 'turning'); const m = $('m-weather'); if (m) m.style.width = `${Math.round((w + 1) * 50)}%`; }
-  else { set('v-weather', v['weather.weather'] < 0.1 ? 'still' : 'drifting'); const m = $('m-weather'); if (m) m.style.width = `${Math.round(v['weather.weather'] * 100)}%`; }
-  set('v-voices', `${v['voices.style']} in a ${v['voices.room']}`);
-  const lay = $('lay');
-  if (lay) {
-    const on = new Set(M.MODULE.voices.ins.filter((j) => heard.has(`voices.${j.id}`)).flatMap((j) => j.layers));
-    const back = new Set(s?.layers?.back ?? []);
-    lay.innerHTML = ['drone', 'pad', 'bells', 'loops', 'motion', 'wind', 'texture'].map((l) => `<span class="${on.has(l) && !back.has(l) ? '' : 'off'}">${l}</span>`).join('');
-  }
-  const anyVoice = M.MODULE.voices.ins.some((j) => heard.has(`voices.${j.id}`));
-  tag('voices', anyVoice ? (s ? '▶ playing' : 'ready') : 'silent', anyVoice && s ? 'live' : anyVoice ? '' : 'warn');
-  if (!heard.has('guitar.chord')) { set('v-guitar', 'silent'); set('s-guitar', 'needs a chord line'); tag('guitar', 'plug-in', 'warn'); }
-  else {
-    tag('guitar', s ? '▶ playing' : 'plug-in', s ? 'live' : '');
-    if (lastStrike && s) { set('v-guitar', lastStrike.notes.map((n) => M.NOTES[n % 12] + (Math.floor(n / 12) - 1)).join(' ')); set('s-guitar', `struck on the chord, ${Math.max(0, Math.round((performance.now() - lastStrike.t) / 1000))} s ago`); }
-    else { set('v-guitar', 'ready'); set('s-guitar', 'plays every chord it is sent'); }
-  }
-  tag('game', `intensity ${Math.round((rack.rack['game.intensity'] ?? 0.3) * 100)}`);
-  drawPills();
+  const meter = s ? s.meter : `${v['key.meter']}/4`;
+  set('s-key', `${s ? s.key : M.NOTES[v['key.root']]} ${modeName(v['key.mode'])}, ${s ? Math.round(s.tempo) : v['key.tempo']} bpm${meter === '4/4' ? '' : `, ${meter}`}`);
+  if (!live.has('harmony.chord')) set('s-harmony', 'needs a key');
+  else if (s) set('s-harmony', `${s.chordName || 'listening'}${s.form ? `, ${ROLE[s.form.role] ?? s.form.role}` : ''}`);
+  else set('s-harmony', v['harmony.harmony'] === 'colour' ? 'colour chords' : 'plain chords');
+  if (!live.has('phrase.phrase')) set('s-phrase', 'needs chords');
+  else set('s-phrase', !s ? (v['phrase.motif'] ? 'from one small motif' : 'freely') : s.resting ? 'resting this section' : phraseSays || 'listening');
+  set('s-weather', s ? (s.weather > 0.35 ? 'clearing' : s.weather < -0.35 ? 'closing in' : 'turning') : v['weather.weather'] < 0.1 ? 'still' : 'drifting');
+  const name = (ref) => WORDS[ref]?.[v[ref]] ?? v[ref];
+  set('s-voices', M.MODULE.voices.ins.some((j) => heard.has(`voices.${j.id}`)) ? `${name('voices.style')} in a ${v['voices.room']}` : 'silent, needs an idea');
+  set('s-guitar', !heard.has('guitar.chord') ? 'silent, needs chords' : lastStrike && s ? lastStrike.notes.map((n) => M.NOTES[n % 12]).join(', ') : 'plays every chord');
+  set('s-game', `intensity ${Math.round((rack.rack['game.intensity'] ?? 0.3) * 100)}%`);
+  drawPills(); repaint();
 }
 function drawPills() {
   const heard = M.liveInputs(rack.cables), live = M.liveOutputs(rack.cables);
   const sounding = [...heard].some((r) => r.startsWith('voices.') || r === 'guitar.chord');
   const unheard = ['key.key', 'harmony.chord', 'phrase.phrase', 'weather.weather'].filter((o) => rack.nodes[o.split('.')[0]] && live.has(o) && !rack.cables.some((c) => c.from === o));
-  const pills = [];
-  if (!sounding) pills.push('<span class="pill warn">Nothing reaches a sound yet</span>');
-  else if (!unheard.length) pills.push('<span class="pill ok">● every idea reaches a sound</span>');
-  else pills.push(`<span class="pill warn">${unheard.map((o) => M.jackOf(o).out.idea).join(', ')} not heard</span>`);
-  const free = Object.keys(rack.nodes).flatMap((id) => M.MODULE[id].ins.map((j) => `${id}.${j.id}`)).filter((r) => !rack.cables.some((c) => c.to === r)).length;
-  if (free) pills.push(`<span class="pill">${free} free input${free > 1 ? 's' : ''}</span>`);
+  // only what needs doing
+  const pills = !sounding ? ['<span>Nothing reaches a sound yet</span>'] : unheard.length ? [`<span>${unheard.map((o) => cap(M.jackOf(o).out.idea)).join(' and ')} ${unheard.length > 1 ? 'aren’t' : 'isn’t'} heard yet</span>`] : [];
   $('pills').innerHTML = pills.join('');
 }
 function drawStatus() {
   const p = rack.places[rack.place], v = p.v, s = hush?.playing ? hush.state : null;
-  $('here').textContent = `● ${p.name} · ${s ? s.key : M.NOTES[v['key.root']]} ${modeName(v['key.mode'])}`;
   const roles = formSections ?? (v['harmony.form'] === 'moments' ? ['moment'] : ['intro', 'statement', 'contrast', 'swell', 'return', 'coda']);
   const now = s?.form?.role, at = s?.form ? s.form.section - 1 : -1; // section is counted from 1;
   $('form').innerHTML = roles.map((r, i) => `<span class="${(at >= 0 ? i === at : r === now) ? 'on' : ''}">${esc(ROLE[r] ?? r)}</span>`).join('');
@@ -748,10 +694,11 @@ function drawStatus() {
     const step = (pl) => { const d = definePlace('x', { root: pl.v['key.root'], mode: pl.v['key.mode'] }); return { root: d.root, mode: d.mode, scale: d.scale }; };
     const path = [step(p), ...modulationPath(step(p), step(rack.places[next]))];
     const name = (x) => `${NOTE_NAMES[x.root]} ${modeName(x.mode)}`;
-    $('journey').innerHTML = `to ${esc(rack.places[next].name)}: ` + path.map((x, j) => `${j ? '<s></s>' : ''}<i class="${j === path.length - 1 ? 'end' : ''}"></i>${esc(name(x))}`).join('');
+    $('journey').innerHTML = `The way to ${esc(rack.places[next].name)}: ${path.map((x) => esc(name(x))).join(', ')}`;
   } catch (e) { $('journey').textContent = ''; }
 }
-function say(t) { $('say').textContent = t; }
+let sayT = 0;
+function say(t) { $('say').textContent = t; clearTimeout(sayT); sayT = setTimeout(() => { $('say').textContent = ''; }, 7000); }
 
 // open where the viewer left off
 window.claude?.hot?.ready ? window.claude.hot.ready((d) => boot(d)) : boot(window.claude?.hot?.data ?? {});
