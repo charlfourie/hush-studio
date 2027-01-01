@@ -27,7 +27,11 @@ Ideas need their sources: Harmony writes chords only once a key reaches it, and 
 
 **Places** are a game's areas, named beside the play controls. Each place keeps its own settings; lines, levels and the seed belong to the whole patch. Choosing a place travels there the way a game would, through the keys between.
 
-Choose a node and its settings appear as a sentence, with sliders under it. Drag a node to move it (it snaps to the grid); shift-click or shift-drag to pick several, arrow keys nudge, Delete removes. Drag the empty map to pan, scroll or pinch to zoom, double-click to fit. To connect, drag from a port and drop it on a port or anywhere on a node (it finds the first input that fits), or tap one port and then the other. Click a line to select it, then Delete. The inspector on the right shows the selected node's lines and settings, or the patch help when nothing is selected. Add nodes with **+ Node**. Undo with the button or Ctrl/⌘-Z. The patch, positions included, is kept in your browser.
+The map sits in its own darker workspace, with its tools along the top: add a node, undo, tidy the nodes back into order, and zoom. Scroll or pinch to zoom, drag the empty space to look around (the grid moves with you), and press Fit, or double-click the space, to see everything. A short row of tips along the bottom ticks itself off as you try each thing; **How it works** brings it back.
+
+Each node says what it does: *idea*, *sound*, *control* or *display*. Point at one for a sentence about it. Drag it anywhere to move it (it snaps to the grid); shift-click or shift-drag to pick several, arrow keys nudge, Delete removes. Choose a node and its settings appear below as a sentence, with sliders under it and its lines beside it.
+
+To connect, drag from a dot on a node's edge and drop it on any node that lights up (it finds the first input that fits), or tap one dot and then the other. Click a line to choose it, then press its ×, or Delete. Undo with the button or Ctrl/⌘-Z. The patch, positions included, is kept in your browser.
 
 ## Patches in a game
 
