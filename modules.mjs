@@ -43,7 +43,7 @@ const unit = (id, label, value, more = {}) => ({ id, label, value, min: 0, max: 
 
 export const MODULES = [
   {
-    id: 'key', name: 'Key', row: 'compose', hp: 8,
+    id: 'key', name: 'Key', does: 'idea', row: 'compose', hp: 8,
     about: 'Where the music lives: its key, mode, tempo and time.',
     knobs: [
       { id: 'root', label: 'Key', value: 2, options: NOTES.map((n, i) => [i, n]) },
@@ -55,7 +55,7 @@ export const MODULES = [
     outs: [{ id: 'key', idea: 'key' }],
   },
   {
-    id: 'harmony', name: 'Harmony', row: 'compose', hp: 8,
+    id: 'harmony', name: 'Harmony', does: 'idea', row: 'compose', hp: 8,
     about: 'Writes the chords in the key it is given, and the form they move through.',
     knobs: [
       { id: 'harmony', label: 'Chords', value: 'colour', options: [['plain', 'Plain'], ['colour', 'Colour']] },
@@ -67,7 +67,7 @@ export const MODULES = [
     outs: [{ id: 'chord', idea: 'chord' }, { id: 'tension', idea: 'tension' }],
   },
   {
-    id: 'phrase', name: 'Phrase', row: 'compose', hp: 8,
+    id: 'phrase', name: 'Phrase', does: 'idea', row: 'compose', hp: 8,
     about: 'Melody over the chords it is given: how busy, how cyclic, how often it rests.',
     knobs: [
       unit('density', 'Busy', 0.25),
@@ -79,7 +79,7 @@ export const MODULES = [
     outs: [{ id: 'phrase', idea: 'phrase' }],
   },
   {
-    id: 'weather', name: 'Weather', row: 'compose', hp: 8,
+    id: 'weather', name: 'Weather', does: 'idea', row: 'compose', hp: 8,
     about: 'Slow changes in the air: light, distance, wind and how much it all drifts.',
     knobs: [
       unit('weather', 'Drift', 0.5),
@@ -91,8 +91,8 @@ export const MODULES = [
     outs: [{ id: 'weather', idea: 'weather' }],
   },
   {
-    id: 'voices', name: 'Hush voices', row: 'sound', hp: 12,
-    about: 'Hush Engine’s own instruments. Each jack lets an idea be heard.',
+    id: 'voices', name: 'Hush voices', does: 'sound', row: 'sound', hp: 12,
+    about: 'Hush Engine’s own instruments. Each dot on its edge lets an idea be heard.',
     knobs: [
       { id: 'style', label: 'Instruments', value: 'glass', options: pick(STYLES) },
       { id: 'room', label: 'Room', value: 'hall', options: pick(ROOMS) },
@@ -108,7 +108,7 @@ export const MODULES = [
     outs: [],
   },
   {
-    id: 'guitar', name: 'Drone', row: 'sound', hp: 12, plugin: 'guitar',
+    id: 'guitar', name: 'Drone', does: 'sound', row: 'sound', hp: 12, plugin: 'guitar',
     about: 'Hush Drone: six modelled strings, two amps, tape echo. Plays every chord it is sent.',
     knobs: [
       unit('drive', 'Drive', 0.7), unit('howl', 'Howl', 0.22), unit('detune', 'Beating', 0.35),
@@ -125,7 +125,7 @@ export const MODULES = [
     outs: [],
   },
   {
-    id: 'game', name: 'Game', row: 'sound', hp: 8,
+    id: 'game', name: 'Game', does: 'control', row: 'sound', hp: 8,
     about: 'Stands in for your game: how intense things are, and cues for its moments.',
     knobs: [
       unit('intensity', 'Intensity', 0.3, { scope: 'rack' }),
@@ -136,7 +136,7 @@ export const MODULES = [
     cues: ['discover', 'reward', 'danger', 'secret'],
   },
   {
-    id: 'clock', name: 'Clock', row: 'sound', hp: 6,
+    id: 'clock', name: 'Clock', does: 'display', row: 'sound', hp: 6,
     about: 'Where the music is, like the transport on a synth: bar, beat and step, the phrase and the chord under way. It only watches; nothing goes in or out.',
     knobs: [], ins: [], outs: [],
   },
@@ -157,11 +157,18 @@ export function fits(from, to) {
 
 /** Where each node sits on the map when nothing says otherwise (top-left corner, map units). */
 export const LAYOUT = {
+  key: { x: 40, y: 140 }, harmony: { x: 320, y: 60 }, weather: { x: 320, y: 300 }, phrase: { x: 600, y: 20 },
+  voices: { x: 900, y: 100 }, guitar: { x: 900, y: 320 },
+  game: { x: 40, y: 360 }, clock: { x: 1200, y: 120 },
+};
+/** Studio's first layout, where lines ran behind nodes. Kept so an untouched one can be recognised. */
+export const OLD_LAYOUT = {
   key: { x: 40, y: 40 }, weather: { x: 40, y: 260 },
   harmony: { x: 320, y: 40 }, phrase: { x: 600, y: 220 },
   guitar: { x: 900, y: 40 }, voices: { x: 900, y: 260 },
   game: { x: 1180, y: 40 }, clock: { x: 1180, y: 220 },
 };
+export const sameSpots = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((id) => b[id] && a[id].x === b[id].x && a[id].y === b[id].y);
 /** The same nodes in two columns, for a phone held upright. */
 export const NARROW = {
   key: { x: 20, y: 20 }, weather: { x: 20, y: 400 }, harmony: { x: 300, y: 20 }, phrase: { x: 20, y: 200 },

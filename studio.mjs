@@ -25,6 +25,8 @@ function boot(data) {
   if (data?.view) view = data.view;
   window.claude?.hot?.snapshot?.(() => ({ rack, view }));
   lastSnap = JSON.stringify(rack);
+  // a map still laid out the old way, untouched, gets the clearer layout
+  if (M.sameSpots(rack.nodes, M.OLD_LAYOUT)) rack.nodes = M.defaultNodes();
   $('ver').textContent = `Studio ${M.STUDIO_VERSION}, Hush Engine ${ENGINE}`;
   bind();
   build();
@@ -51,21 +53,36 @@ function undoOnce() {
 }
 
 // ---------- the view: pan and zoom ----------
+const MIN = 0.35, MAX = 2;
+function extent() {
+  const ids = Object.keys(rack.nodes).filter((id) => $(`n-${id}`)); if (!ids.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const id of ids) { const el = $(`n-${id}`), n = rack.nodes[id]; x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + el.offsetWidth); y1 = Math.max(y1, n.y + el.offsetHeight); }
+  return { x0, y0, x1, y1 };
+}
 function applyView() {
+  // the nodes can't be lost: some of them always stay in sight
+  const b = extent(), r = $('map'), M0 = 60;
+  if (b) {
+    view.x = Math.min(r.clientWidth - M0 - b.x0 * view.k, Math.max(M0 - b.x1 * view.k, view.x));
+    view.y = Math.min(r.clientHeight - M0 - b.y0 * view.k, Math.max(M0 - b.y1 * view.k, view.y));
+  }
+  const step = GRID * 2 * view.k;
+  r.style.backgroundSize = `${step}px ${step}px`; r.style.backgroundPosition = `${view.x - step / 2}px ${view.y - step / 2}px`;
+  $('zoomAt').textContent = `${Math.round(view.k * 100)}%`; $('zout').disabled = view.k <= MIN; $('zin').disabled = view.k >= MAX;
+  $('cut').style.transform = `scale(${1 / view.k})`;
   $('world').style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
   repaint();
 }
 function zoomAt(k, cx, cy) {
-  k = Math.min(2, Math.max(0.35, k));
+  k = Math.min(MAX, Math.max(MIN, k));
   view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k;
   applyView();
 }
 function fit() {
-  const ids = Object.keys(rack.nodes); if (!ids.length) { view = { x: 40, y: 60, k: 1 }; applyView(); return; }
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const id of ids) { const el = $(`n-${id}`), n = rack.nodes[id]; x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + el.offsetWidth); y1 = Math.max(y1, n.y + el.offsetHeight); }
-  const r = $('map').getBoundingClientRect(), pad = r.width < 700 ? 20 : 30;
-  const k = Math.min(1.25, Math.max(0.35, Math.min(Math.min(r.width - pad * 2, 1160) / (x1 - x0), (r.height - pad * 2 - 24) / (y1 - y0))));
+  const b = extent(); if (!b) { view = { x: 40, y: 60, k: 1 }; applyView(); return; }
+  const { x0, y0, x1, y1 } = b, r = $('map').getBoundingClientRect(), pad = r.width < 700 ? 16 : 24;
+  const k = Math.min(1.25, Math.max(MIN, Math.min((r.width - pad * 2) / (x1 - x0), (r.height - pad) / (y1 - y0))));
   view = { k, x: (r.width - (x1 - x0) * k) / 2 - x0 * k, y: (r.height - (y1 - y0) * k) / 2 - y0 * k };
   applyView(); drawLines();
 }
@@ -93,7 +110,7 @@ const BODY = {
 function nodeHTML(m) {
   const n = rack.nodes[m.id];
   return `<div class="node${sel.has(m.id) ? ' sel' : ''}" id="n-${m.id}" data-node="${m.id}" style="left:${n.x}px;top:${n.y}px" tabindex="0" role="group" aria-label="${esc(m.name)}">
-    <h3>${esc(m.name)}</h3><div class="s" id="s-${m.id}"></div>
+    <div class="top"><h3>${esc(m.name)}</h3><span>${m.does}</span><i class="grip" aria-hidden="true"></i></div><div class="s" id="s-${m.id}"></div>
     ${BODY[m.id]}
     <div class="ports"><div>${m.ins.map((j) => portHTML(m, j, 'in')).join('')}</div><div>${m.outs.map((j) => portHTML(m, j, 'out')).join('')}</div>${m.id === 'voices' || m.id === 'guitar' ? art(m.id) : ''}</div>
   </div>`;
@@ -118,22 +135,33 @@ function handle(ref) {
   return toWorld(b.left + b.width / 2, b.top + b.height / 2);
 }
 // Each line's dots are worked out once, when something moves, and drawn on the canvas behind the nodes.
-let lines = [];
+let lines = [], overEdge = null;
 function drawLines() {
   const live = M.liveOutputs(rack.cables); let hits = '';
   lines = [];
   for (const c of rack.cables) {
     const a = handle(c.from), b = handle(c.to); if (!a || !b) continue;
     const idea = M.jackOf(c.from).out.idea, q = D.curve(a, b);
-    lines.push({ pts: D.along(q), idea, live: live.has(c.from), control: !M.IDEAS[idea].music || !!M.jackOf(c.to).in.mod, chosen: selEdge === c.to });
+    lines.push({ to: c.to, pts: D.along(q), idea, live: live.has(c.from), control: !M.IDEAS[idea].music || !!M.jackOf(c.to).in.mod, chosen: (selEdge ?? overEdge) === c.to });
     hits += `<path class="hit" d="M${q[0]} ${q[1]}C${q.slice(2).join(' ')}" data-edge="${c.to}"/>`;
   }
   if (act?.type === 'wire') {
     const a = handle(act.anchor);
     if (a) lines.push({ pts: D.along(act.kind === 'out' ? D.curve(a, [act.x, act.y]) : D.curve([act.x, act.y], a)), idea: act.idea, live: true, chosen: true });
   }
+  const cut = $('cut'), picked = selEdge && lines.find((l) => l.to === selEdge);
+  cut.hidden = !picked || !!act;
+  if (picked) { const [x, y] = inTheOpen(picked.pts); cut.style.left = `${x}px`; cut.style.top = `${y}px`; }
   if ($('lines').dataset.d !== hits) { $('lines').innerHTML = hits; $('lines').dataset.d = hits; }
   repaint();
+}
+
+// the point nearest a line's middle that no node covers
+function inTheOpen(pts) {
+  const boxes = Object.keys(rack.nodes).map((id) => { const el = $(`n-${id}`), n = rack.nodes[id]; return [n.x - 8, n.y - 8, n.x + el.offsetWidth + 8, n.y + el.offsetHeight + 8]; });
+  const mid = pts.length >> 1, clear = ([x, y]) => !boxes.some((b) => x > b[0] && x < b[2] && y > b[1] && y < b[3]);
+  for (let i = 0; i <= mid; i++) for (const p of [pts[mid - i], pts[mid + i]]) if (p && clear(p)) return p;
+  return pts[mid];
 }
 
 // ---------- drawing: the music around now, in dots ----------
@@ -176,10 +204,10 @@ const pointers = new Map();
 function bind() {
   const map = $('map');
   map.addEventListener('pointerdown', (e) => {
-    if (e.button > 0 || e.target.closest('.zoom')) return;
+    if (e.button > 0 || e.target.closest('.cut')) return;
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pointers.size === 2) { act = { type: 'pinch', d: dist(), k: view.k }; return; }
-    const port = e.target.closest('.port'), node = e.target.closest('.node'), edge = e.target.closest('.hit');
+    if (pointers.size === 2) { if (act?.type === 'wire') finishWire(null, null); act?.el?.remove(); act = { type: 'pinch', d: dist(), k: view.k }; return; }
+    const port = e.target.closest('.port') ?? (e.pointerType === 'touch' ? nearPort(e.clientX, e.clientY) : null), node = e.target.closest('.node'), edge = e.target.closest('.hit');
     if (e.target.closest('[data-cue]')) return;
     e.preventDefault(); closeMenu();
     const [wx, wy] = toWorld(e.clientX, e.clientY);
@@ -206,9 +234,9 @@ function bind() {
     const [wx, wy] = toWorld(e.clientX, e.clientY);
     if (act.type === 'pinch' && pointers.size === 2) {
       const [a, b] = [...pointers.values()], r = map.getBoundingClientRect();
-      zoomAt(act.k * dist() / act.d, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); return;
+      zoomAt(act.k * dist() / act.d, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); learn('zoom'); return;
     }
-    if (act.type === 'pan') { view.x = act.vx + e.clientX - act.cx; view.y = act.vy + e.clientY - act.cy; if (Math.hypot(e.clientX - act.cx, e.clientY - act.cy) > 3) act.moved = true; applyView(); return; }
+    if (act.type === 'pan') { view.x = act.vx + e.clientX - act.cx; view.y = act.vy + e.clientY - act.cy; if (Math.hypot(e.clientX - act.cx, e.clientY - act.cy) > 3) { act.moved = true; learn('look'); } applyView(); return; }
     if (act.type === 'drag') {
       const dx = wx - act.x0, dy = wy - act.y0; if (Math.hypot(dx, dy) > 3) act.moved = true;
       if (!act.moved) return;
@@ -238,41 +266,89 @@ function bind() {
     if (!act) return;
     if (act.type === 'pinch') { if (pointers.size < 2) act = null; return; }
     if (act.type === 'pan') { $('map').classList.remove('panning'); if (!act.moved && (sel.size || selEdge)) { sel.clear(); selEdge = null; refreshSel(); drawLines(); drawInspector(); } act = null; return; }
-    if (act.type === 'drag') { document.querySelectorAll('.node.dragging').forEach((n) => n.classList.remove('dragging')); if (act.moved) remember(); act = null; return; }
+    if (act.type === 'drag') { document.querySelectorAll('.node.dragging').forEach((n) => n.classList.remove('dragging')); if (act.moved) { remember(); learn('move'); } act = null; drawLines(); return; }
     if (act.type === 'box') { act.el.remove(); act = null; drawInspector(); return; }
     if (act.type === 'wire') {
-      if (!act.moved) { act.armed = true; say('Now tap where it should go, or anywhere else to stop.'); return; }
+      if (!act.moved) { act.armed = true; say('Now press a lit node, or anywhere else to stop.'); return; }
       const el = document.elementFromPoint(e.clientX, e.clientY);
       finishWire(el?.closest('.port'), el?.closest('.node'));
     }
   };
   map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
   map.addEventListener('wheel', (e) => {
+    // one rule for every mouse and trackpad: scrolling zooms where you point, dragging moves
     e.preventDefault(); const r = map.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) < 1 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50) zoomAt(view.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
-    else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
+    const d = Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode ? 30 : 1)));
+    if (d) { zoomAt(view.k * Math.exp(-d * (e.ctrlKey ? 0.01 : 0.002)), e.clientX - r.left, e.clientY - r.top); learn('zoom'); }
   }, { passive: false });
   map.addEventListener('click', (e) => {
     const cue = e.target.closest('[data-cue]');
     if (cue) { if (hush?.playing) { hush.cue(cue.dataset.cue); cue.classList.add('flash'); setTimeout(() => cue.classList.remove('flash'), 900); say(`Cue: ${cue.dataset.cue}, on the next beat, over the chord.`); } else say('Press Play to hear cues.'); }
   });
-  map.addEventListener('dblclick', (e) => { if (!e.target.closest('.node,.zoom')) fit(); });
-  $('zin').onclick = () => { const r = $('map').getBoundingClientRect(); zoomAt(view.k * 1.2, r.width / 2, r.height / 2); };
-  $('zout').onclick = () => { const r = $('map').getBoundingClientRect(); zoomAt(view.k / 1.2, r.width / 2, r.height / 2); };
+  map.addEventListener('dblclick', (e) => { if (!e.target.closest('.node,.cut,.hit')) fit(); });
+  $('zin').onclick = () => { const r = $('map').getBoundingClientRect(); zoomAt(view.k * 1.2, r.width / 2, r.height / 2); learn('zoom'); };
+  $('zout').onclick = () => { const r = $('map').getBoundingClientRect(); zoomAt(view.k / 1.2, r.width / 2, r.height / 2); learn('zoom'); };
   $('zfit').onclick = fit;
+  $('tidy').onclick = tidy;
+  $('cut').onclick = () => { if (selEdge) removeEdge(selEdge); };
+  // pointing at something says what it is, and a dot shows where it can go
+  map.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch' && !act) point(e.target); });
+  map.addEventListener('pointerleave', () => { if (!act) point(null); });
+  $('tipsOff').onclick = () => { TIPS.forEach(([id]) => learnt.add(id)); saveTips(); };
+  $('tipsOn').onclick = () => { learnt.clear(); saveTips(); };
+  drawTips();
   addEventListener('pointerdown', (e) => { if (!e.target.closest('.addwrap')) closeMenu(); });
   $('addBtn').onclick = () => { const m = $('menu'); m.hidden = !m.hidden; $('addBtn').setAttribute('aria-expanded', !m.hidden); };
   $('menu').onclick = (e) => { const b = e.target.closest('[data-add]'); if (b) addNode(b.dataset.add); };
   addEventListener('keydown', keys);
   bindChrome();
 }
+// a fingertip is bigger than a dot: take the nearest one under it
+function nearPort(x, y) {
+  let best = null, d = 20;
+  document.querySelectorAll('.port').forEach((p) => { const b = p.querySelector('.h').getBoundingClientRect(), q = Math.hypot(b.left + b.width / 2 - x, b.top + b.height / 2 - y); if (q < d) { d = q; best = p; } });
+  return best;
+}
+function tidy() {
+  const at = $('map').clientWidth < 700 ? M.NARROW : M.LAYOUT;
+  for (const id of Object.keys(rack.nodes)) rack.nodes[id] = { ...at[id] };
+  remember(); build(); fit(); say('Tidied. Undo puts the nodes back where they were.');
+}
+
+// ---------- what you're pointing at, and the first few things to try ----------
+let pointed = '';
+const CARRIES = { key: 'the key', chord: 'the chords', phrase: 'the melody', weather: 'the weather', tension: 'the tension', intensity: 'the intensity' };
+function point(el) {
+  const port = el?.closest('.port'), node = el?.closest('.node'), edge = el?.closest('.hit')?.dataset.edge ?? null;
+  document.querySelectorAll('.port.ok').forEach((p) => p.classList.remove('ok'));
+  pointed = '';
+  if (port) {
+    const { ref, kind } = port.dataset, used = rack.cables.some((c) => c.to === ref), j = M.jackOf(ref);
+    if (kind === 'out' || !used) document.querySelectorAll('.port').forEach((p) => p.classList.toggle('ok', joins(ref, kind, p.dataset.ref, p.dataset.kind)));
+    pointed = kind === 'out' ? `Drag to a lit dot to send ${CARRIES[j.out.idea]} there` : used ? 'Drag away to unplug this line' : `Drag to a lit dot to plug in ${j.in.accepts.join(' or ')}`;
+  } else if (node) pointed = `${M.MODULE[node.dataset.node].name}. ${M.MODULE[node.dataset.node].about.split('. ')[0].replace(/\.$/, '')}.`;
+  else if (edge) pointed = 'Click to choose this line';
+  if (edge !== overEdge) { overEdge = edge; drawLines(); }
+  drawPills();
+}
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+const TIPS = [['move', 'Drag a node to move it'], ['connect', 'Drag from dot to dot to connect'], ['zoom', TOUCH ? 'Pinch to zoom' : 'Scroll or pinch to zoom'], ['look', 'Drag empty space to look around']];
+const TIPS_KEY = 'hush-studio:tips';
+const learnt = new Set((() => { try { return JSON.parse(localStorage.getItem(TIPS_KEY)) ?? []; } catch (e) { return []; } })());
+function learn(id) { if (!learnt.has(id)) { learnt.add(id); saveTips(); } }
+function saveTips() { try { localStorage.setItem(TIPS_KEY, JSON.stringify([...learnt])); } catch (e) { /* private mode */ } drawTips(); drawPills(); }
+function drawTips() {
+  $('tips').hidden = TIPS.every(([id]) => learnt.has(id));
+  $('tipList').innerHTML = TIPS.map(([id, t]) => `<li class="${learnt.has(id) ? 'done' : ''}">${t}</li>`).join('');
+}
 const dist = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
 function refreshSel() { document.querySelectorAll('.node').forEach((n) => n.classList.toggle('sel', sel.has(n.dataset.node))); }
 
 function compatible(ref, kind) {
   if (!act || act.type !== 'wire' || ref === act.anchor) return false;
-  return act.kind === 'out' ? kind === 'in' && M.fits(act.anchor, ref) : kind === 'out' && M.fits(ref, act.anchor);
+  return joins(act.anchor, act.kind, ref, kind);
 }
+const joins = (a, aKind, b, bKind) => aKind !== bKind && (aKind === 'out' ? M.fits(a, b) : M.fits(b, a));
 function targetIn(nodeEl) {
   // dropping on a node picks its first input that fits, free ones first
   const ports = [...nodeEl.querySelectorAll('.port')].filter((p) => compatible(p.dataset.ref, p.dataset.kind));
@@ -288,10 +364,11 @@ function startWire(port, wx, wy, e) {
   } else {
     const j = M.jackOf(ref);
     act = { type: 'wire', anchor: ref, kind, idea: kind === 'out' ? j.out.idea : j.in.accepts[0], x: wx, y: wy, cx: e.clientX, cy: e.clientY };
-    say(kind === 'out' ? `Drop on a node that takes ${act.idea}.` : 'Drop on a node with a matching output.');
+    say(kind === 'out' ? 'Drop it on any lit node.' : 'Drop it on a lit node to plug it in.');
   }
-  $('map').classList.add('connecting');
+  pointed = ''; overEdge = null; $('map').classList.add('connecting');
   document.querySelectorAll('.port').forEach((p) => { p.classList.toggle('ok', compatible(p.dataset.ref, p.dataset.kind)); p.classList.toggle('anchor', p.dataset.ref === act.anchor); });
+  document.querySelectorAll('.node').forEach((n) => { n.classList.toggle('takes', !!n.querySelector('.port.ok')); n.classList.toggle('from', !!n.querySelector('.port.anchor')); });
   $('map').setPointerCapture(e.pointerId);
   drawLines();
 }
@@ -299,11 +376,11 @@ function finishWire(port, node) {
   const target = port && compatible(port.dataset.ref, port.dataset.kind) ? port : node ? targetIn(node) : null;
   const was = act; act = null;
   $('map').classList.remove('connecting');
-  document.querySelectorAll('.port.ok,.port.anchor,.node.target').forEach((p) => p.classList.remove('ok', 'anchor', 'target'));
+  document.querySelectorAll('.port.ok,.port.anchor,.node').forEach((p) => p.classList.remove('ok', 'anchor', 'target', 'takes', 'from'));
   if (target) {
     const from = was.kind === 'out' ? was.anchor : target.dataset.ref, to = was.kind === 'out' ? target.dataset.ref : was.anchor;
     rack.cables = rack.cables.filter((c) => c.to !== to).concat({ from, to });
-    changed(); say(`${M.MODULE[to.split('.')[0]].name} now hears ${M.jackOf(from).out.idea}.`);
+    learn('connect'); changed(); say(`${M.MODULE[to.split('.')[0]].name} now hears ${M.jackOf(from).out.idea}.`);
   } else {
     if (was.lifted) { changed(); say('Line removed.'); } else { say(''); drawLines(); }
   }
@@ -338,7 +415,7 @@ function addNode(id) {
   const r = $('map').getBoundingClientRect(), [wx, wy] = toWorld(r.left + r.width / 2 - 114 * view.k, r.top + r.height / 2 - 60 * view.k);
   rack.nodes[id] = { x: Math.round(wx / GRID) * GRID, y: Math.round(wy / GRID) * GRID };
   sel = new Set([id]); selEdge = null; closeMenu();
-  remember(); syncEngine(true); build(); say(`${M.MODULE[id].name} added. Connect it by dragging from a port.`);
+  remember(); syncEngine(true); build(); say(`${M.MODULE[id].name} added. ${M.MODULE[id].ins.length || M.MODULE[id].outs.length ? 'Drag from a dot on its edge to connect it.' : 'It works by itself.'}`);
 }
 function removeNodes(ids) {
   for (const id of ids) delete rack.nodes[id];
@@ -418,10 +495,10 @@ function wholePatch() {
   const has = (id) => !!rack.nodes[id], play = has('voices') ? ` plays ${choose('voices.style')} in a ${choose('voices.room')}` : ' plays', dials = ['key.tempo', 'phrase.density', 'weather.bright', 'game.volume'].filter((r) => has(r.split('.')[0]));
   return [`${esc(placeName())}${play}${has('key') ? `, in ${choose('key.root')} ${choose('key.mode')}` : ''}${has('harmony') ? `, with ${choose('harmony.harmony')} chords` : ''}`, dials];
 }
-function inspect(sentence, dials = [], links = '') {
+function inspect(sentence, dials = [], links = '', about = '') {
   const ins = $('insp');
   ins.classList.toggle('solo', !links);
-  ins.innerHTML = `<div><p class="say">${sentence}</p>${dials.length ? `<div class="dials">${dials.map(dial).join('')}</div>` : ''}</div>${links ? `<div class="links">${links}</div>` : ''}`;
+  ins.innerHTML = `<div><p class="say">${sentence}</p>${about ? `<p class="about">${esc(about)}</p>` : ''}${dials.length ? `<div class="dials">${dials.map(dial).join('')}</div>` : ''}</div>${links ? `<div class="links">${links}</div>` : ''}`;
   fitPicks();
 }
 // browsers that can't size a list to its choice get it measured
@@ -453,7 +530,7 @@ function drawInspector() {
       const to = rack.cables.filter((x) => x.from === `${id}.${j.id}`);
       return `<div class="row"><span><b>${esc(cap(j.idea))}</b> ${to.length ? `goes to ${[...new Set(to.map((c) => esc(M.MODULE[c.to.split('.')[0]].name)))].join(', ').replace(/, ([^,]*)$/, ' and $1')}` : 'isn’t heard yet'}</span></div>`;
     }).join('');
-    return inspect(SAY[id](), m.knobs.filter((k) => !k.options).map((k) => `${id}.${k.id}`), `${ins}${open}${outs}<button class="btn" data-del-nodes>Remove ${esc(m.name)}</button>`);
+    return inspect(SAY[id](), m.knobs.filter((k) => !k.options).map((k) => `${id}.${k.id}`), `${ins}${open}${outs}<button class="btn" data-del-nodes>Remove ${esc(m.name)}</button>`, m.about);
   }
   inspect(...wholePatch());
 }
@@ -679,9 +756,8 @@ function drawPills() {
   const heard = M.liveInputs(rack.cables), live = M.liveOutputs(rack.cables);
   const sounding = [...heard].some((r) => r.startsWith('voices.') || r === 'guitar.chord');
   const unheard = ['key.key', 'harmony.chord', 'phrase.phrase', 'weather.weather'].filter((o) => rack.nodes[o.split('.')[0]] && live.has(o) && !rack.cables.some((c) => c.from === o));
-  // only what needs doing
-  const pills = !sounding ? ['<span>Nothing reaches a sound yet</span>'] : unheard.length ? [`<span>${unheard.map((o) => cap(M.jackOf(o).out.idea)).join(' and ')} ${unheard.length > 1 ? 'aren’t' : 'isn’t'} heard yet</span>`] : [];
-  $('pills').innerHTML = pills.join('');
+  // what you're pointing at, then what needs doing, then (while you're new) what all this is
+  $('pills').textContent = pointed || (!sounding ? 'Nothing reaches a sound yet' : unheard.length ? `${unheard.map((o) => cap(M.jackOf(o).out.idea)).join(' and ')} ${unheard.length > 1 ? 'aren’t' : 'isn’t'} heard yet` : $('tips').hidden ? '' : 'Nodes write and play the music. Lines carry ideas between them.');
 }
 function drawStatus() {
   const p = rack.places[rack.place], v = p.v, s = hush?.playing ? hush.state : null;
