@@ -10,7 +10,7 @@
 <style>
 /* The Hush family look, in Studio's darkest-but-one green. Yellow is only what's sounding, or a choice in the sentence. */
 @font-face{font-family:Jost;font-weight:300 600;font-display:swap;src:url(fonts/jost.woff2) format("woff2")}
-:root{color-scheme:dark;--bg:#212922;--unit:#2e382f;--sel:#3b473c;--line:#4a574b;--dot:#97a593;--soft:#a9b5a5;--fg:#dce2d7;--lit:#eef05a;--ink:#2c352d;
+:root{color-scheme:dark;--bg:#212922;--unit:#2e382f;--sel:#3b473c;--line:#4a574b;--dot:#97a593;--soft:#a9b5a5;--fg:#dce2d7;--lit:#eef05a;--ink:#2c352d;--pick:var(--sel);--pick-ink:var(--fg);--pick-at:#4a574b;
 --page:1160px;--side:max(28px,calc((100vw - var(--page)) / 2));--f:Jost,Futura,"Century Gothic",sans-serif;--code:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg)}
@@ -208,6 +208,7 @@ dialog .err{color:var(--fg);min-height:1.4em}
   <p class="err" id="openErr" role="alert"></p>
   <div class="r"><button class="btn main" id="openGo" type="button">Open</button><label class="btn" style="display:flex;align-items:center;cursor:pointer">Choose file<input id="file" type="file" accept=".json,application/json" hidden></label><button class="btn" id="example" type="button">The ship example</button><button class="btn" id="blank" type="button">Empty map</button><span class="sp"></span><button class="btn" value="close">Close</button></div>
 </form></dialog>
+<script type="module" src="./pick.mjs"></script>
 <script type="module" src="./studio.mjs"></script>
 </body>
 </html>

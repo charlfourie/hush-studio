@@ -61,7 +61,7 @@ A patch looks like this:
 
 `npm install`, then `npm test`. The tests load patches into the real engine (pinned in `package.json`).
 
-`studio.mjs` is the page, `draw.mjs` draws the dots, `preview.mjs` composes a place's opening silently, and `modules.mjs` and `patch.mjs` hold the modules and the patch rules. The look is the Hush family's: lichen greens, [Jost](fonts/LICENSE.txt), and pictures made only of dots.
+`studio.mjs` is the page, `draw.mjs` draws the dots, `pick.mjs` is the small menu behind each yellow word (the same file as `site/pick.mjs` in Hush Engine), `preview.mjs` composes a place's opening silently, and `modules.mjs` and `patch.mjs` hold the modules and the patch rules. The look is the Hush family's: lichen greens, [Jost](fonts/LICENSE.txt), and pictures made only of dots.
 
 `index.html` loads Hush Engine v1.4.0 and the Drone from jsDelivr, each pinned. To move to a new engine release, change the tag there and in `package.json`.
 

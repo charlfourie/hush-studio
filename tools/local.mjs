@@ -6,7 +6,7 @@ const [engine = 'node_modules/hush-engine', droneDir = '../hush-drone'] = proces
 mkdirSync('local/vendor', { recursive: true });
 copyFileSync(join(engine, 'dist/hush.mjs'), 'local/vendor/hush.mjs');
 for (const f of ['drone.mjs', 'guitar.js']) copyFileSync(join(droneDir, f), `local/vendor/${f}`);
-for (const f of ['modules.mjs', 'patch.mjs', 'preview.mjs', 'draw.mjs', 'studio.mjs']) copyFileSync(f, `local/${f}`);
+for (const f of ['modules.mjs', 'patch.mjs', 'preview.mjs', 'draw.mjs', 'pick.mjs', 'studio.mjs']) copyFileSync(f, `local/${f}`);
 cpSync('fonts', 'local/fonts', { recursive: true });
 const html = readFileSync('index.html', 'utf8').replace(/<script type="importmap">[\s\S]*?<\/script>/,
   '<script type="importmap">{"imports":{"hush-engine":"./vendor/hush.mjs","hush-drone":"./vendor/drone.mjs"}}</script>');
