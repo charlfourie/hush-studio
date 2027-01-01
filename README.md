@@ -10,7 +10,7 @@ Studio is its own app. The engine knows nothing about it, and a game needs only 
 
 ## The map
 
-Nodes on the left write music; nodes on the right play it. Each line is one idea, coloured like a transit line.
+Nodes on the left write music; nodes on the right play it. Each line is a row of dots carrying one idea. While the music plays, every note and chord travels along its line and arrives as you hear it; slow ideas, like the weather, swell gently instead. Every node draws what it is doing from the music itself, and yellow always means you are hearing it now (or, in the sentence below the map, a choice you can change). Before you press Play, the map shows how the place will open.
 
 | Node | Settings | Ports |
 |---|---|---|
@@ -21,13 +21,13 @@ Nodes on the left write music; nodes on the right play it. Each line is one idea
 | **Hush voices** | instruments, room, gentle, level | drone ← key, pad ← chord, melody ← phrase, air ← weather |
 | **Drone** ([Hush Drone](https://github.com/charlfourie/hush-drone)) | drive, howl, beating, dark, echo, hold, level, mod depth | chord in; drive, howl and echo take control ideas |
 | **Game** | intensity, volume, four cues | intensity out |
-| **Clock** | none | none: it shows where the music is, like a synth's transport (bar.beat.step, beats, phrase, chord and note progress, section) and a scope of each melody note as it rings: height is pitch, thickness its loudness, notes still to come shown faint ahead of the now line |
+| **Clock** | none | none: it shows where the music is, like a synth's transport (bar.beat.step, beats, phrase, chord and note progress, section) and each melody note as it rings, in dots, with the next ones faint on the right |
 
 Ideas need their sources: Harmony writes chords only once a key reaches it, and Phrase writes melody only once chords do. A sound module plays only what reaches it.
 
-**Places** are a game's areas, shown as tabs. Each place keeps its own settings; lines, levels and the seed belong to the whole patch. Choosing a place travels there the way a game would, through the keys between.
+**Places** are a game's areas, named beside the play controls. Each place keeps its own settings; lines, levels and the seed belong to the whole patch. Choosing a place travels there the way a game would, through the keys between.
 
-Drag a node by its header to move it (it snaps to the grid); shift-click or shift-drag to pick several, arrow keys nudge, Delete removes. Drag the empty map to pan, scroll or pinch to zoom, double-click to fit. To connect, drag from a port and drop it on a port or anywhere on a node (it finds the first input that fits), or tap one port and then the other. Click a line to select it, then Delete. The inspector on the right shows the selected node's lines and settings, or the patch help when nothing is selected. Add nodes with **+ Node**. Undo with the button or Ctrl/⌘-Z. The patch, positions included, is kept in your browser.
+Choose a node and its settings appear as a sentence, with sliders under it. Drag a node to move it (it snaps to the grid); shift-click or shift-drag to pick several, arrow keys nudge, Delete removes. Drag the empty map to pan, scroll or pinch to zoom, double-click to fit. To connect, drag from a port and drop it on a port or anywhere on a node (it finds the first input that fits), or tap one port and then the other. Click a line to select it, then Delete. The inspector on the right shows the selected node's lines and settings, or the patch help when nothing is selected. Add nodes with **+ Node**. Undo with the button or Ctrl/⌘-Z. The patch, positions included, is kept in your browser.
 
 ## Patches in a game
 
@@ -60,6 +60,8 @@ A patch looks like this:
 ## Development
 
 `npm install`, then `npm test`. The tests load patches into the real engine (pinned in `package.json`).
+
+`studio.mjs` is the page, `draw.mjs` draws the dots, `preview.mjs` composes a place's opening silently, and `modules.mjs` and `patch.mjs` hold the modules and the patch rules. The look is the Hush family's: lichen greens, [Jost](fonts/LICENSE.txt), and pictures made only of dots.
 
 `index.html` loads Hush Engine v1.4.0 and the Drone from jsDelivr, each pinned. To move to a new engine release, change the tag there and in `package.json`.
 

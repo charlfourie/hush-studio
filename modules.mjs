@@ -157,9 +157,15 @@ export function fits(from, to) {
 
 /** Where each node sits on the map when nothing says otherwise (top-left corner, map units). */
 export const LAYOUT = {
-  game: { x: 40, y: 40 }, key: { x: 40, y: 240 }, weather: { x: 40, y: 480 },
-  harmony: { x: 340, y: 140 }, phrase: { x: 340, y: 400 },
-  guitar: { x: 660, y: 40 }, voices: { x: 660, y: 340 }, clock: { x: 340, y: -120 },
+  key: { x: 40, y: 40 }, weather: { x: 40, y: 260 },
+  harmony: { x: 320, y: 40 }, phrase: { x: 600, y: 220 },
+  guitar: { x: 900, y: 40 }, voices: { x: 900, y: 260 },
+  game: { x: 1180, y: 40 }, clock: { x: 1180, y: 220 },
+};
+/** The same nodes in two columns, for a phone held upright. */
+export const NARROW = {
+  key: { x: 20, y: 20 }, weather: { x: 20, y: 400 }, harmony: { x: 300, y: 20 }, phrase: { x: 20, y: 200 },
+  voices: { x: 300, y: 240 }, guitar: { x: 300, y: 460 }, game: { x: 20, y: 600 }, clock: { x: 300, y: 680 },
 };
 export const defaultNodes = () => JSON.parse(JSON.stringify(LAYOUT));
 
